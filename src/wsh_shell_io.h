@@ -104,31 +104,35 @@ extern "C" {
 #define WSH_SHELL_PRINT_SYS(_f_, ...)
 #endif
 
-#if WSH_SHELL_PRINT_INFO_ENABLE
-/* clang-format off */
-    #define WSH_SHELL_PRINT_INFO(_f_, ...) \
-        WSH_SHELL_PRINT(WSH_SHELL_ESC_RESET_STYLE "[" WSH_SHELL_COLOR_INFO "INFO" WSH_SHELL_ESC_RESET_STYLE "] " _f_, ##__VA_ARGS__)
-/* clang-format on */
+#define WSH_SHELL_LOG_TAG(_color_, _name_) \
+    WSH_SHELL_ESC_RESET_STYLE "[" _color_ _name_ WSH_SHELL_ESC_RESET_STYLE "] "
+#define WSH_SHELL_LOG_TAG_INFO WSH_SHELL_LOG_TAG(WSH_SHELL_COLOR_INFO, "INFO")
+#define WSH_SHELL_LOG_TAG_WARN WSH_SHELL_LOG_TAG(WSH_SHELL_COLOR_WARN, "WARN")
+#define WSH_SHELL_LOG_TAG_ERR  WSH_SHELL_LOG_TAG(WSH_SHELL_COLOR_ERROR, "ERR ")
+
+#ifdef WSH_SHELL_VPRINT_TAGGED
+#define WSH_SHELL_PRINT_TAGGED(_level_, _f_, ...) WshShellIO_PrintTagged(WSH_SHELL_PRINT_##_level_, _f_, ##__VA_ARGS__)
 #else
-#define WSH_SHELL_PRINT_INFO(_f_, ...)
+/* Existing configurations may provide only the printf-style macro. */
+#define WSH_SHELL_PRINT_TAGGED(_level_, _f_, ...) WSH_SHELL_PRINT(WSH_SHELL_LOG_TAG_##_level_ _f_, ##__VA_ARGS__)
+#endif
+
+#if WSH_SHELL_PRINT_INFO_ENABLE
+#define WSH_SHELL_PRINT_INFO(...) WSH_SHELL_PRINT_TAGGED(INFO, __VA_ARGS__)
+#else
+#define WSH_SHELL_PRINT_INFO(...)
 #endif
 
 #if WSH_SHELL_PRINT_WARN_ENABLE
-/* clang-format off */
-    #define WSH_SHELL_PRINT_WARN(_f_, ...) \
-        WSH_SHELL_PRINT(WSH_SHELL_ESC_RESET_STYLE "[" WSH_SHELL_COLOR_WARN "WARN" WSH_SHELL_ESC_RESET_STYLE "] " _f_, ##__VA_ARGS__)
-/* clang-format on */
+#define WSH_SHELL_PRINT_WARN(...) WSH_SHELL_PRINT_TAGGED(WARN, __VA_ARGS__)
 #else
-#define WSH_SHELL_PRINT_WARN(_f_, ...)
+#define WSH_SHELL_PRINT_WARN(...)
 #endif
 
 #if WSH_SHELL_PRINT_ERR_ENABLE
-/* clang-format off */
-    #define WSH_SHELL_PRINT_ERR(_f_, ...) \
-        WSH_SHELL_PRINT(WSH_SHELL_ESC_RESET_STYLE "[" WSH_SHELL_COLOR_ERROR "ERR " WSH_SHELL_ESC_RESET_STYLE "] " _f_, ##__VA_ARGS__)
-/* clang-format on */
+#define WSH_SHELL_PRINT_ERR(...) WSH_SHELL_PRINT_TAGGED(ERR, __VA_ARGS__)
 #else
-#define WSH_SHELL_PRINT_ERR(_f_, ...)
+#define WSH_SHELL_PRINT_ERR(...)
 #endif
 
 /** @brief Print a runtime string as data, not as a printf format (safe for buffers containing '%'). */
@@ -150,6 +154,14 @@ typedef enum {
     WSH_SHELL_PRINT_WARN, /**< Warning messages about potential issues. */
     WSH_SHELL_PRINT_ERR,  /**< Error messages indicating failures. */
 } WSH_SHELL_PRINT_t;
+
+#ifdef WSH_SHELL_VPRINT_TAGGED
+/** @brief Print a formatted INFO, WARN or ERR message with its terminal tag. */
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 2, 3)))
+#endif
+void WshShellIO_PrintTagged(WSH_SHELL_PRINT_t level, const char* format, ...);
+#endif
 
 /**
  * @def WSH_SHELL_PRINT_LEVEL(_level_, _f_, ...)

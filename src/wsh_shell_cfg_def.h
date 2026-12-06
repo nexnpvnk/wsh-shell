@@ -144,11 +144,23 @@ typedef enum { WSH_SHELL_CMD_GROUP_LIST } WSH_SHELL_CMD_GROUP_t;
  * Print helper macro
  * ───────────────────────────────────────────── 
  */
+#ifndef WSH_SHELL_PRINT
 #define WSH_SHELL_PRINT(_f_, ...)   \
     do {                            \
         printf(_f_, ##__VA_ARGS__); \
         fflush(stdout);             \
     } while (0)
+
+/* A custom output port may define this hook to write to the same sink as WSH_SHELL_PRINT. */
+#ifndef WSH_SHELL_VPRINT_TAGGED
+#define WSH_SHELL_VPRINT_TAGGED(_tag_, _format_, _args_) \
+    do {                                                 \
+        fputs((_tag_), stdout);                          \
+        vprintf((_format_), (_args_));                   \
+        fflush(stdout);                                  \
+    } while (0)
+#endif
+#endif
 
 /* 
  * ─────────────────────────────────────────────

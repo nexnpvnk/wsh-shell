@@ -1,6 +1,36 @@
 #include "wsh_shell_io.h"
 #include "wsh_shell_str.h"
 
+#ifdef WSH_SHELL_VPRINT_TAGGED
+void WshShellIO_PrintTagged(WSH_SHELL_PRINT_t level, const char* format, ...) {
+    const char* tag;
+    switch (level) {
+#if WSH_SHELL_PRINT_INFO_ENABLE
+        case WSH_SHELL_PRINT_INFO:
+            tag = WSH_SHELL_LOG_TAG_INFO;
+            break;
+#endif
+#if WSH_SHELL_PRINT_WARN_ENABLE
+        case WSH_SHELL_PRINT_WARN:
+            tag = WSH_SHELL_LOG_TAG_WARN;
+            break;
+#endif
+#if WSH_SHELL_PRINT_ERR_ENABLE
+        case WSH_SHELL_PRINT_ERR:
+            tag = WSH_SHELL_LOG_TAG_ERR;
+            break;
+#endif
+        default:
+            return;
+    }
+
+    va_list args;
+    va_start(args, format);
+    WSH_SHELL_VPRINT_TAGGED(tag, format, args);
+    va_end(args);
+}
+#endif
+
 void WshShellIO_ClearInterBuff(WshShellIO_CommandLine_t* pCommandLine) {
     WSH_SHELL_ASSERT(pCommandLine);
     if (!pCommandLine)
