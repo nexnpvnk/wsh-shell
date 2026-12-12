@@ -56,33 +56,28 @@ python3 utils/measure-footprint.py --mode each         # what a feature costs on
 make footprint                                         # same as the first form
 ```
 
-- Build options: cortex-m7, `-O1` optimization, arm-none-eabi-gcc 14.2
-- sizeof(WshShell_t) = 352 bytes (full config, 32-bit target)
+The table uses Cortex-M7, `-O1`, and arm-none-eabi-gcc 15.3.1. For a Cortex-M0 size comparison, run `python3 utils/measure-footprint.py --cpu cortex-m0 --opt=-Os --markdown`.
 
 | Config | FLASH, KB | ΔFLASH, KB | RAM, KB | sizeof(WshShell_t), B |
 | ------ | --------- | ---------- | ------- | --------------------- |
-| All features disabled | 5.87402 | — | 1.61621 | 352 |
-| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 8.44531 | +2.57129 | 1.61621 | 352 |
-| +WSH_SHELL_INTERACTIVE_MODE | 8.77539 | +0.33008 | 1.61621 | 352 |
-| +WSH_SHELL_HISTORY | 9.88281 | +1.10742 | 1.61621 | 352 |
-| +WSH_SHELL_AUTOCOMPLETE | 12.55762 | +2.67480 | 1.61621 | 352 |
-| +WSH_SHELL_PS1_CUSTOM | 13.10547 | +0.54785 | 1.58496 | 352 |
-| +WSH_SHELL_PROMPT_WAIT | 13.54004 | +0.43457 | 1.58496 | 352 |
-| +WSH_SHELL_DEF_COMMAND | 15.91211 | +2.37207 | 1.58496 | 352 |
-| +WSH_SHELL_SESSION | 16.90918 | +0.99707 | 1.58496 | 352 |
-| +WSH_SHELL_PRINT_OPT_HELP | 17.47559 | +0.56641 | 1.58496 | 352 |
-| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 18.20801 | +0.73242 | 1.58496 | 352 |
-| +WSH_SHELL_SUBCOMMANDS | 24.60840 | +6.40039 | 1.58496 | 352 |
+| All features disabled | 5.22949 | — | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 6.37793 | +1.14844 | 0.00000 | 352 |
+| +WSH_SHELL_INTERACTIVE_MODE | 6.46582 | +0.08789 | 0.00000 | 352 |
+| +WSH_SHELL_HISTORY | 7.45801 | +0.99219 | 0.00000 | 352 |
+| +WSH_SHELL_AUTOCOMPLETE | 8.81543 | +1.35742 | 0.00000 | 352 |
+| +WSH_SHELL_PS1_CUSTOM | 8.81934 | +0.00391 | 0.00000 | 352 |
+| +WSH_SHELL_PROMPT_WAIT | 9.04004 | +0.22070 | 0.00000 | 352 |
+| +WSH_SHELL_DEF_COMMAND | 11.33691 | +2.29688 | 0.00000 | 352 |
+| +WSH_SHELL_SESSION | 12.42285 | +1.08594 | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_OPT_HELP | 12.70801 | +0.28516 | 0.00000 | 352 |
+| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 13.16504 | +0.45703 | 0.00000 | 352 |
+| +WSH_SHELL_SUBCOMMANDS | 17.21777 | +4.05273 | 0.00000 | 352 |
 
-The Δ column is what the row's flags add on top of every row above it, so a number is only meaningful together with its predecessors.
+The table counts live sections from the shell object files in units of 1024 bytes. Initialized data occupies both flash and RAM. The linker discards unused functions, including the generic option getter if no command calls it.
 
-> [!IMPORTANT]
-> `--mode drop` is the number to trim flash by. It rebuilds the **full** configuration
-> with one feature removed, so it answers the only question that matters in practice —
-> "what do I actually save by switching this off?" Feature costs are not additive:
-> code is shared between features, and a flag that looks cheap on a bare build can be
-> the most expensive one in a full build (`WSH_SHELL_SUBCOMMANDS`: ~0.6 KB alone,
-> ~6.4 KB once the default `wsh` command tree exists).
+**Budget RAM separately for each shell instance.** The RAM column covers globals owned by the library. The application supplies `WshShell_t`, history storage, optional session storage and stack space. Their sizes depend on the target configuration. A zero in the RAM column still requires these allocations.
+
+Each delta compares a row with the preceding row. Use `--mode drop` to measure the effect of removing a feature from a full build.
 
 ## ⌨️ Code counting
 

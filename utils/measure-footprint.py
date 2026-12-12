@@ -51,6 +51,7 @@ FEATURE_FLAGS = [
     "WSH_SHELL_SUBCOMMANDS",
     "WSH_SHELL_PRINT_OPT_HELP_ENABLE",
     "WSH_SHELL_CMD_PRINT_OPT_OVERVIEW",
+    "WSH_SHELL_OPTION_FLOAT_ENABLE",
 ]
 
 # Cumulative ladder: each step adds its flags to everything above it. Mirrors the
@@ -116,7 +117,7 @@ int main(void) {
 }
 """
 
-# Flash-resident output sections; everything else is RAM.
+# Count only loadable input sections. Initialised data occupies both flash and RAM.
 FLASH_SECTIONS = (".text", ".rodata", ".glue", ".ARM.extab", ".ARM.exidx", ".init", ".fini")
 
 
@@ -131,7 +132,7 @@ class Measurement:
 
 def render_config(enabled: set[str]) -> str:
     """Return the default config template with every feature flag forced on/off."""
-    text = CFG_TEMPLATE.read_text()
+    text = CFG_TEMPLATE.read_text(encoding="utf-8")
     for flag in FEATURE_FLAGS:
         value = "1" if flag in enabled else "0"
         text, subs = re.subn(
@@ -148,26 +149,26 @@ def parse_map(map_path: Path, objects: set[str]) -> tuple[int, int]:
     Returns (flash, ram_static). ld wraps long section names onto the next line,
     so a bare section name is joined with the line that follows it.
     """
-    lines = map_path.read_text(errors="replace").split("\n")
-    entry_re = re.compile(r"^\s*(\.[\w.$]+)\s+0x[0-9a-f]+\s+0x([0-9a-f]+)\s+(\S+)")
+    text = map_path.read_text(encoding="utf-8", errors="replace")
+    _, marker, live = text.partition("Linker script and memory map")
+    if not marker:
+        raise ValueError(f"Missing GNU ld memory map in {map_path}")
+    entry_re = re.compile(
+        r"^ +(\.[\w.$]+)\s+0x[0-9a-fA-F]+\s+0x([0-9a-fA-F]+)[ \t]+(.+?)\s*$", re.MULTILINE
+    )
 
     flash = ram = 0
-    idx = 0
-    while idx < len(lines):
-        line = lines[idx]
-        if re.match(r"^ (\.[\w.$]+)\s*$", line) and idx + 1 < len(lines):
-            line = line.rstrip() + " " + lines[idx + 1].strip()
-            idx += 1
-
-        match = entry_re.match(line)
-        if match:
-            section, size, obj = match.group(1), int(match.group(2), 16), match.group(3)
-            if Path(obj).name in objects:
-                if section.startswith(FLASH_SECTIONS):
-                    flash += size
-                else:
-                    ram += size
-        idx += 1
+    for match in entry_re.finditer(live):
+        section, size, obj = match.group(1), int(match.group(2), 16), match.group(3)
+        if Path(obj.replace("\\", "/")).name not in objects:
+            continue
+        if section.startswith(FLASH_SECTIONS):
+            flash += size
+        elif section.startswith((".data", ".sdata")):
+            flash += size
+            ram += size
+        elif section.startswith((".bss", ".sbss", ".noinit")):
+            ram += size
 
     return flash, ram
 
@@ -188,9 +189,9 @@ def measure(name: str, flags: list[str], args: argparse.Namespace) -> Measuremen
 
     with tempfile.TemporaryDirectory(prefix="wsh-footprint-") as tmp:
         tmp_dir = Path(tmp)
-        (tmp_dir / "wsh_shell_cfg.h").write_text(render_config(enabled))
+        (tmp_dir / "wsh_shell_cfg.h").write_text(render_config(enabled), encoding="utf-8")
         stub = tmp_dir / "footprint_stub.c"
-        stub.write_text(STUB_SOURCE)
+        stub.write_text(STUB_SOURCE, encoding="utf-8")
 
         common = [
             args.cc,
