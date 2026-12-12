@@ -44,8 +44,8 @@ extern "C" {
  * 
  * This function is typically triggered by the user pressing the Tab key.
  *
- * @param[in,out] pInBuff        Pointer to the input buffer to modify.
- * @param[in]     inBuffLen      Total size of the input buffer.
+ * @param[in,out] pInBuff        Writable buffer of WSH_SHELL_INTR_BUFF_LEN bytes.
+ * @param[in]     inBuffLen      Current text length, excluding the terminating NUL.
  * @param[in]     pcShellCommands Pointer to the command table to search.
  * 
  * @retval true   The buffer was modified (i.e., autocomplete was applied).

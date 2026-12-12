@@ -1,16 +1,23 @@
 #include "wsh_shell_history.h"
+#include "wsh_shell_io.h"
 
 #if WSH_SHELL_HISTORY
 
-static void WshShellHistory_CalcHashAndWrite(WshShellHistoryIO_t* pHistIO, WshShellHistory_t history) {
-    WSH_SHELL_ASSERT(pHistIO->Write);
+#if WSH_SHELL_HISTORY_BUFF_SIZE < 3
+#error History needs a character, a terminator and a ring boundary
+#endif
+
+static WshShell_Bool_t WshShellHistory_IndicesValid(const WshShellHistory_Data_t* data) {
+    return data->HeadIdx < sizeof(data->StorageBuff) && data->TailIdx < sizeof(data->StorageBuff) &&
+           data->LastSavedCmdIdx < sizeof(data->StorageBuff);
+}
+
+static void WshShellHistory_CalcHashAndWrite(WshShellHistoryIO_t* pHistIO, WshShellHistory_t* history) {
     if (!pHistIO->Write)
         return;
 
-    history.Hash = WshShellMisc_CalcJenkinsHash((WshShell_U8_t*)&history.Data, sizeof(history.Data));
-    pHistIO->Write(history);
-    // WSH_SHELL_PRINT("\r\nh %d, t %d, l %d\r\n", history.Data.HeadIdx, history.Data.TailIdx,
-    //                 history.Data.LastSavedCmdIdx);
+    history->Hash = WshShellMisc_CalcJenkinsHash((const WshShell_U8_t*)&history->Data, sizeof(history->Data));
+    pHistIO->Write(*history);
 }
 
 void WshShellHistory_Init(WshShellHistoryIO_t* pHistIO, WshShellHistory_ReadHandler_t readFn,
@@ -25,8 +32,10 @@ void WshShellHistory_Init(WshShellHistoryIO_t* pHistIO, WshShellHistory_ReadHand
     WshShellHistory_t extHistory = pHistIO->Read();
     WshShell_U32_t extHash = WshShellMisc_CalcJenkinsHash((WshShell_U8_t*)&extHistory.Data, sizeof(extHistory.Data));
 
-    if (extHash != extHistory.Hash)
-        WshShellHistory_CalcHashAndWrite(pHistIO, (WshShellHistory_t){0});
+    if (extHash != extHistory.Hash || !WshShellHistory_IndicesValid(&extHistory.Data)) {
+        WSH_SHELL_MEMSET(&extHistory, 0, sizeof(extHistory));
+        WshShellHistory_CalcHashAndWrite(pHistIO, &extHistory);
+    }
 }
 
 static void WshShellHistory_IncrIdx(WshShell_Size_t* pIdx) {
@@ -55,40 +64,39 @@ static void WshShellHistory_GetTokenFromBuffer(WshShell_Char_t* pDst, const WshS
 }
 
 void WshShellHistory_SaveCmd(WshShellHistoryIO_t* pHistIO, const WshShell_Char_t* pcCmdStr, WshShell_Size_t cmdStrLen) {
-    WSH_SHELL_ASSERT(pHistIO && pcCmdStr && cmdStrLen < WSH_SHELL_HISTORY_BUFF_SIZE);
-    if (!pHistIO || !pcCmdStr || cmdStrLen == 0 || cmdStrLen >= WSH_SHELL_HISTORY_BUFF_SIZE)
+    WSH_SHELL_ASSERT(pHistIO && pcCmdStr);
+    /* Leave room for both the terminator and the boundary of the oldest entry. */
+    if (!pHistIO || !pHistIO->Read || !pcCmdStr || !cmdStrLen || cmdStrLen >= WSH_SHELL_HISTORY_BUFF_SIZE - 1)
         return;
 
-    WSH_SHELL_ASSERT(pHistIO->Read);
-    if (!pHistIO->Read)
+    WshShellHistory_t history    = pHistIO->Read();
+    WshShellHistory_Data_t* data = &history.Data;
+    if (!WshShellHistory_IndicesValid(data))
         return;
 
-    WshShellHistory_t locHist = pHistIO->Read();
+    WshShell_Size_t pos     = data->LastSavedCmdIdx;
+    WshShell_Size_t matched = 0;
+    while (matched < cmdStrLen && pcCmdStr[matched] == data->StorageBuff[pos]) {
+        WshShellHistory_IncrIdx(&pos);
+        matched++;
+    }
 
-    /* Skip duplicate command */
-    const WshShell_Char_t* pcHistCmd = &locHist.Data.StorageBuff[locHist.Data.LastSavedCmdIdx];
-    if (WSH_SHELL_STRNCMP(pcCmdStr, pcHistCmd, cmdStrLen) == 0) {
-        /* Reset history rollback on cmd execution */
-        locHist.Data.TailIdx = locHist.Data.HeadIdx;
-        WshShellHistory_CalcHashAndWrite(pHistIO, locHist);
-
+    if (matched != cmdStrLen || data->StorageBuff[pos] != '\0') {
+        data->LastSavedCmdIdx = data->HeadIdx;
+        for (WshShell_Size_t i = 0; i < cmdStrLen; i++) {
+            data->StorageBuff[data->HeadIdx] = pcCmdStr[i];
+            WshShellHistory_IncrIdx(&data->HeadIdx);
+        }
+        data->StorageBuff[data->HeadIdx] = '\0';
+        WshShellHistory_IncrIdx(&data->HeadIdx);
+    } else if (data->TailIdx == data->HeadIdx && data->PrevDir == WSH_SHELL_HIST_CMD_PREV && !data->LimitIsReached) {
         return;
     }
 
-    locHist.Data.LastSavedCmdIdx = locHist.Data.HeadIdx;
-
-    for (WshShell_Size_t strIdx = 0; strIdx < cmdStrLen; strIdx++) {
-        WSH_SHELL_ASSERT(WshShellStr_IsPrintableAscii(pcCmdStr[strIdx]));
-        locHist.Data.StorageBuff[locHist.Data.HeadIdx] = pcCmdStr[strIdx];
-        WshShellHistory_IncrIdx(&locHist.Data.HeadIdx);
-    }
-
-    /* Null-terminate and update tail */
-    locHist.Data.StorageBuff[locHist.Data.HeadIdx] = '\0';
-    WshShellHistory_IncrIdx(&locHist.Data.HeadIdx);
-    locHist.Data.TailIdx = locHist.Data.HeadIdx;
-
-    WshShellHistory_CalcHashAndWrite(pHistIO, locHist);
+    data->TailIdx        = data->HeadIdx;
+    data->PrevDir        = WSH_SHELL_HIST_CMD_PREV;
+    data->LimitIsReached = false;
+    WshShellHistory_CalcHashAndWrite(pHistIO, &history);
 }
 
 static WshShell_Size_t WshShellHistory_GetPrevToken(WshShellHistory_Data_t* pHistData, WshShell_Size_t* pTokenIdx) {
@@ -152,12 +160,11 @@ static WshShell_Size_t WshShellHistory_GetCmd(WshShellHistoryIO_t* pHistIO, WshS
     if (!pHistIO || !pOutBuff || outBuffSize == 0)
         return 0;
 
-    WSH_SHELL_ASSERT(pHistIO->Read);
     if (!pHistIO->Read)
         return 0;
 
     WshShellHistory_t hist = pHistIO->Read();
-    if (hist.Data.HeadIdx == 0 && hist.Data.TailIdx == 0 && hist.Data.LastSavedCmdIdx == 0)
+    if (!WshShellHistory_IndicesValid(&hist.Data))
         return 0;
 
     WshShell_Size_t tokIdx = 0;
@@ -173,16 +180,17 @@ static WshShell_Size_t WshShellHistory_GetCmd(WshShellHistoryIO_t* pHistIO, WshS
             tokLen = WshShellHistory_GetNextToken(&hist.Data, &tokIdx);
     }
 
-    if (tokLen != 0 && tokLen + 1 < outBuffSize) {
+    if (tokLen != 0 && tokLen < outBuffSize) {
         hist.Data.LimitIsReached = false;
         WshShellHistory_GetTokenFromBuffer(pOutBuff, hist.Data.StorageBuff, tokIdx, tokLen);
     } else {
         hist.Data.LimitIsReached = true;
-        WSH_SHELL_MEMSET(pOutBuff, 0, outBuffSize);
+        pOutBuff[0]              = '\0';
+        tokLen                   = 0;
     }
 
     hist.Data.PrevDir = dir;
-    WshShellHistory_CalcHashAndWrite(pHistIO, hist);
+    WshShellHistory_CalcHashAndWrite(pHistIO, &hist);
     return tokLen;
 }
 
@@ -196,27 +204,48 @@ WshShell_Size_t WshShellHistory_GetNextCmd(WshShellHistoryIO_t* pHistIO, WshShel
     return WshShellHistory_GetCmd(pHistIO, pOutBuff, outBuffSize, WSH_SHELL_HIST_CMD_NEXT);
 }
 
-WshShell_Size_t WshShellHistory_GetTokenNum(WshShellHistoryIO_t* pHistIO) {
-    WSH_SHELL_ASSERT(pHistIO);
-    if (!pHistIO)
+/* Rewind a local snapshot without changing the user's navigation position. */
+static WshShell_Size_t WshShellHistory_Rewind(WshShellHistory_Data_t* data) {
+    if (!WshShellHistory_IndicesValid(data))
         return 0;
-
-    WSH_SHELL_ASSERT(pHistIO->Read);
-    if (!pHistIO->Read)
-        return 0;
-
-    WshShellHistory_t hist        = pHistIO->Read();
-    WshShellHistory_Data_t* pHist = &hist.Data;
-    pHist->TailIdx                = pHist->HeadIdx;
-
-    WshShell_Size_t dummyTokIdx = 0;
-    WshShell_Size_t count       = 0;
-
-    while (WshShellHistory_GetPrevToken(pHist, &dummyTokIdx))
+    data->TailIdx = data->HeadIdx;
+    WshShell_Size_t idx;
+    WshShell_Size_t count = 0;
+    while (WshShellHistory_GetPrevToken(data, &idx))
         count++;
-
     return count;
 }
+
+WshShell_Size_t WshShellHistory_GetTokenNum(WshShellHistoryIO_t* pHistIO) {
+    if (!pHistIO || !pHistIO->Read)
+        return 0;
+    WshShellHistory_t hist = pHistIO->Read();
+    return WshShellHistory_Rewind(&hist.Data);
+}
+
+#if WSH_SHELL_DEF_COMMAND
+void WshShellHistory_Print(WshShellHistoryIO_t* pHistIO) {
+    if (!pHistIO || !pHistIO->Read)
+        return;
+    WshShellHistory_t hist = pHistIO->Read();
+    WshShell_Size_t count  = WshShellHistory_Rewind(&hist.Data);
+#if WSH_SHELL_SUBCOMMANDS
+    WSH_SHELL_PRINT("History (%d):\r\n", (int)count);
+#endif
+    for (WshShell_Size_t i = 0; i < count; i++) {
+        WshShell_Size_t idx;
+        WshShell_Size_t len = WshShellHistory_GetNextToken(&hist.Data, &idx);
+        if (!len)
+            break;
+        /* Print both parts of a wrapped command without a line-sized copy. */
+        WshShell_Size_t first = sizeof(hist.Data.StorageBuff) - idx;
+        if (first > len)
+            first = len;
+        WSH_SHELL_PRINT("  [%2d] %.*s%.*s\r\n", (int)(i + 1), (int)first, hist.Data.StorageBuff + idx,
+                        (int)(len - first), hist.Data.StorageBuff);
+    }
+}
+#endif
 
 WshShell_Size_t WshShellHistory_GetTokenByIndex(WshShellHistoryIO_t* pHistIO, WshShell_Char_t* pOutBuff,
                                                 WshShell_Size_t outBuffSize, WshShell_Size_t index) {
@@ -224,12 +253,13 @@ WshShell_Size_t WshShellHistory_GetTokenByIndex(WshShellHistoryIO_t* pHistIO, Ws
     if (!pHistIO || !pOutBuff || outBuffSize == 0)
         return 0;
 
-    WSH_SHELL_ASSERT(pHistIO->Read);
     if (!pHistIO->Read)
         return 0;
 
     WshShellHistory_t hist        = pHistIO->Read();
     WshShellHistory_Data_t* pHist = &hist.Data;
+    if (!WshShellHistory_IndicesValid(pHist))
+        return 0;
 
     /* Set start position on last cmd for search */
     pHist->TailIdx = pHist->HeadIdx;
@@ -243,7 +273,7 @@ WshShell_Size_t WshShellHistory_GetTokenByIndex(WshShellHistoryIO_t* pHistIO, Ws
             return 0;
     }
 
-    if (tokLen + 1 >= outBuffSize)
+    if (tokLen >= outBuffSize)
         return 0;
 
     WshShellHistory_GetTokenFromBuffer(pOutBuff, pHist->StorageBuff, tokIdx, tokLen);
@@ -255,7 +285,8 @@ void WshShellHistory_Flush(WshShellHistoryIO_t* pHistIO) {
     if (!pHistIO)
         return;
 
-    WshShellHistory_CalcHashAndWrite(pHistIO, (WshShellHistory_t){0});
+    WshShellHistory_t history = {0};
+    WshShellHistory_CalcHashAndWrite(pHistIO, &history);
 }
 
 #else /* WSH_SHELL_HISTORY */

@@ -75,6 +75,11 @@ typedef struct {
     WshShellHistory_WriteHandler_t Write; /**< Callback for saving current history. */
 } WshShellHistoryIO_t;
 
+#if WSH_SHELL_HISTORY && WSH_SHELL_DEF_COMMAND
+/** Print all complete entries in chronological order using one storage read. */
+void WshShellHistory_Print(WshShellHistoryIO_t* pHistIO);
+#endif
+
 /**
  * @brief Initialize the shell history system with custom I/O functions.
  * 
@@ -90,6 +95,8 @@ void WshShellHistory_Init(WshShellHistoryIO_t* pHistIO, WshShellHistory_ReadHand
 
 /**
  * @brief Save a new command to the history buffer.
+ * Lines longer than WSH_SHELL_HISTORY_BUFF_SIZE - 2 are skipped.
+ * The ring needs a terminating NUL and a boundary for the oldest entry.
  * 
  * @param[in] pHistIO    Pointer to the I/O structure.
  * @param[in] pcCmdStr   Pointer to the command string (without EOL).

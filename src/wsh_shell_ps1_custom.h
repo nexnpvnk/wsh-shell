@@ -54,7 +54,7 @@ typedef struct {
  * - `%r` — ANSI escape sequence to reset all styles
  * - Any unknown `%` sequence is copied verbatim as `%X`.
  *
- * The output is truncated if it would exceed `WSH_SHELL_PS1_MAX_LEN - 1`.
+ * If the styled prompt does not fit, a plain prompt keeps the final "> " marker.
  * The result is always null-terminated.
  *
  * @param[out] pPS1 Output buffer for the final PS1 string.
