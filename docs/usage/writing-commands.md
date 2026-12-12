@@ -34,7 +34,7 @@ static const WshShellOption_t MyCmdOpts[] = {MY_CMD_OPT_TABLE()};
 Rules:
 
 - Always start with `WSH_SHELL_OPT_NO` (the no-argument default) and end with `WSH_SHELL_OPT_END`.
-- Short and long flag strings must be unique within the table — duplicates trigger `WSH_SHELL_ASSERT` on `WshShellCmd_Attach`.
+- Keep flag names unique. Registration rejects duplicate flags and expects `OptNum` to include the final `WSH_SHELL_OPT_END()` entry.
 - `ENUM_SIZE` sentinel at the end lets you range-check IDs if needed.
 
 ---
@@ -58,7 +58,7 @@ static WSH_SHELL_RET_STATE_t MyCmdHandler(const WshShellCmd_t* pcCmd,
             WshShellCmd_ParseOpt(pcCmd, argc, pArgv, pShell->CurrUser->Rights, &tokenPos);
 
         if (!optCtx.Option) {
-            if (optCtx.ParseError)          /* unknown flag encountered */
+            if (optCtx.ParseError)          /* invalid input or access denied */
                 return WSH_SHELL_RET_STATE_ERR_PARAM;
             break;                          /* end of options */
         }
@@ -108,21 +108,16 @@ static const WshShellCmd_t MyCmdDef = {
 Register it at init time:
 
 ```c
-WshShellCmd_Attach(&shell, &MyCmdDef);
+static const WshShellCmd_t* commands[] = {&MyCmdDef};
+if (WshShellCmd_Attach(&shell.Commands, commands, WSH_SHELL_ARR_LEN(commands)) != WSH_SHELL_RET_STATE_SUCCESS)
+    return false;
 ```
 
 ---
 
-## ParseError — Detecting Unknown Flags
+## Handling parse errors
 
-`WshShellCmd_ParseOpt` returns an `optCtx` with `.Option == NULL` in two situations:
-
-| Situation | `optCtx.ParseError` | Meaning |
-|---|---|---|
-| No more tokens to process | `false` | Normal end — exit the loop with `break` |
-| Unknown flag token encountered | `true` | The flag was not in the table — `[WARN]` already printed |
-
-Checking `ParseError` is what separates **strict** handlers (reject bad flags) from **lenient** ones (ignore them). The standard pattern is strict:
+When `WshShellCmd_ParseOpt` returns `Option == NULL`, check `ParseError`. A value of `false` means there are no more options. A value of `true` indicates an unknown flag, a missing argument or a permissions failure. Return immediately on error.
 
 ```c
 if (!optCtx.Option) {
@@ -132,7 +127,7 @@ if (!optCtx.Option) {
 }
 ```
 
-If you intentionally want lenient behavior — for example, a parent command that ignores unknown tokens it passes down to subcommands — just omit the `ParseError` check and always `break`.
+Validate all arguments and permissions before applying changes. A handler that ignores `ParseError` can still run after the shell has denied access.
 
 ---
 
@@ -152,7 +147,11 @@ If you intentionally want lenient behavior — for example, a parent command tha
 | `WSH_SHELL_OPT_WAITS_INPUT` | `WSH_SHELL_OPTION_WAITS_INPUT` | 0 | handler waits for subsequent input |
 | `WSH_SHELL_OPT_END` | `WSH_SHELL_OPTION_END` | — | terminator (required, always last) |
 
-For single-argument options (`STR`, `INT`, `FLOAT`, `ENUM`), use `WshShellCmd_GetOptValue` to extract the value — it handles bounds checking and, for `ENUM`, validates the string against the allowed set before copying.
+For single-argument options, check the return value of `WshShellCmd_GetOptValue` before using the destination. An error leaves the destination unchanged.
+
+- `STR` and `ENUM` need room for the string and its terminating NUL. The function returns `ERR_OVERFLOW` if the destination is too small.
+- `INT` accepts the signed 32-bit range with C base detection. Use an `int32_t` destination for signed values. The existing `size_t` destination is also supported.
+- `FLOAT` accepts finite values representable as `float`. Set `WSH_SHELL_OPTION_FLOAT_ENABLE` to `0` to omit `strtof` when using the generic getter on a target without floating-point options.
 
 ---
 
@@ -196,15 +195,12 @@ Use `WshShellCmd_GetOptValue` — it validates the value against the list before
 ```c
 case MY_CMD_OPT_FORMAT: {
     WshShell_Char_t fmt[WSH_SHELL_ENUM_VALUE_MAX_LEN] = {0};
-    if (WshShellCmd_GetOptValue(&optCtx, argc, pArgv, sizeof(fmt), fmt) ==
-        WSH_SHELL_RET_STATE_SUCCESS) {
-        if (WSH_SHELL_STRCMP(fmt, "short") == 0)
-            shortForm = true;
-    }
+    WSH_SHELL_RET_STATE_t result = WshShellCmd_GetOptValue(&optCtx, argc, pArgv, sizeof(fmt), fmt);
+    if (result != WSH_SHELL_RET_STATE_SUCCESS)
+        return result;
+    shortForm = WSH_SHELL_STRCMP(fmt, "short") == 0;
 } break;
 ```
-
-If the value is invalid, `GetOptValue` already printed a warning and returned `ERR_PARAM` — you can propagate it or ignore it depending on the use case.
 
 ### Tab completion behaviour
 
@@ -218,7 +214,7 @@ If the value is invalid, `GetOptValue` already printed a warning and returned `E
 
 ## Access Control
 
-Each option carries an access mask. `WshShellCmd_ParseOpt` silently skips options the current user lacks rights for — pass `pShell->CurrUser->Rights` as the `access` argument. See [Permission Rules](permission-rules.md) for the full bitmask reference and group-based command access.
+Pass `pShell->CurrUser->Rights` as the `rights` argument. A denied option ends parsing with `ParseError` set. See [Permission Rules](permission-rules.md) for the full bitmask reference and group-based command access.
 
 ---
 

@@ -32,7 +32,7 @@ extern "C" {
  * WshShellDefCmd, which describes the default command used for configuring
  * and querying the shell interface.
  *
- * @return const WshShellCmd_t* Pointer to the default command structure.
+ * @return const WshShellCmd_t* Pointer to the default command structure or NULL when disabled.
  */
 const WshShellCmd_t* WshShellDefCmd_GetPtr(void);
 

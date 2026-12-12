@@ -104,11 +104,7 @@ Multi-candidate listings and longest-common-prefix expansion work identically to
 
 ## Validation
 
-At registration time (`WshShellCmd_Attach`), the shell recursively validates the tree:
-
-- Duplicate subcommand names within the same parent trigger `WSH_SHELL_ASSERT`.
-- Each subcommand's own options are validated (duplicate short/long flags).
-- NULL entries in a `SubCmds` array are reported with the parent name for easy debugging.
+Registration validates the entire command tree before publishing the table. Check the return value of `WshShellCmd_Attach`. It rejects missing entries or handlers, duplicate names among siblings, duplicate flags, missing option terminators, and trees that exceed `WSH_SHELL_SUBCOMMANDS_MAX_DEPTH`. The top-level name `wsh` is reserved while the built-in command is enabled.
 
 ---
 

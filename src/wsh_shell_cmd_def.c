@@ -28,11 +28,15 @@ static const WSH_SHELL_CMD_GROUP_t WshShell_CmdGroups[] = {WSH_SHELL_CMD_GROUP_L
 #define WSH_SHELL_CMD_DEF_OPT_USER_SLOT() \
     X_CMD_ENTRY(WSH_SHELL_DEF_OPT_USER,   \
                 WSH_SHELL_OPT_WO_PARAM(WSH_SHELL_OPT_ACCESS_READ, "-u", "--user", "Get info about users"))
+#if WSH_SHELL_HISTORY
 #define WSH_SHELL_CMD_DEF_OPT_HIST_SLOT()                                                                        \
     X_CMD_ENTRY(WSH_SHELL_DEF_OPT_HISTPRINT,                                                                     \
                 WSH_SHELL_OPT_WO_PARAM(WSH_SHELL_OPT_ACCESS_READ, "-g", "--histprint", "Print command history")) \
     X_CMD_ENTRY(WSH_SHELL_DEF_OPT_HISTRST,                                                                       \
                 WSH_SHELL_OPT_WO_PARAM(WSH_SHELL_OPT_ACCESS_WRITE, "-r", "--histrst", "Clear command history"))
+#else
+#define WSH_SHELL_CMD_DEF_OPT_HIST_SLOT()
+#endif
 #endif
 
 /*
@@ -81,30 +85,20 @@ static const WshShellOption_t WshShell_OptArr[] = {WSH_SHELL_CMD_DEF_OPT_TABLE()
 /* Shared helpers — used by the -u flat flag (no subcommands) and by wsh user
  * subcommand handlers (subcommands enabled). Defined unconditionally so both
  * paths can call them without duplication. */
-static void WshShellDef_PrintUserRow(const WshShellUser_t* pcUser, const WshShell_Char_t* pRowTemplate) {
+static void WshShellDef_PrintUserRow(const WshShellUser_t* pcUser) {
     WshShell_Char_t groupRow[WSH_SHELL_CMD_GROUP_COUNT + 1];
     WshShellStr_GroupBitsToStr(pcUser->Groups, WSH_SHELL_CMD_GROUP_COUNT, groupRow);
 
     WshShell_Char_t rightsRow[5];
     WshShellStr_AccessBitsToStr(pcUser->Rights, rightsRow);
 
-    WSH_SHELL_PRINT(pRowTemplate, pcUser->Login, groupRow, rightsRow);
+    WSH_SHELL_PRINT("  %-*s %-*s %-6s\r\n", (int)WSH_SHELL_LOGIN_LEN, pcUser->Login, (int)WSH_SHELL_CMD_GROUP_COUNT + 3,
+                    groupRow, rightsRow);
 }
 
-static void WshShellDef_PrintUserHead(WshShell_Char_t* pRowTemplate, WshShell_Size_t rowTemplateLen) {
-    const WshShell_Size_t loginMaxLen  = WSH_SHELL_LOGIN_LEN;
-    const WshShell_Size_t groupMaxLen  = WSH_SHELL_CMD_GROUP_COUNT + 3;
-    const WshShell_Size_t rightsMaxLen = 6;
-
-    WshShell_Char_t headTemplate[64];
-    WSH_SHELL_SNPRINTF(headTemplate, sizeof(headTemplate),
-                       WSH_SHELL_COLOR_SYS "  %%-%ds %%-%ds %%-%ds\r\n" WSH_SHELL_ESC_RESET_STYLE, (int)loginMaxLen,
-                       (int)groupMaxLen, (int)rightsMaxLen);
-
-    WSH_SHELL_PRINT(headTemplate, "Login", "Groups", "Rights");
-
-    WSH_SHELL_SNPRINTF(pRowTemplate, rowTemplateLen, "  %%-%ds %%-%ds %%-%ds\r\n", (int)loginMaxLen, (int)groupMaxLen,
-                       (int)rightsMaxLen);
+static void WshShellDef_PrintUserHead(void) {
+    WSH_SHELL_PRINT(WSH_SHELL_COLOR_SYS "  %-*s %-*s %-6s\r\n" WSH_SHELL_ESC_RESET_STYLE, (int)WSH_SHELL_LOGIN_LEN,
+                    "Login", (int)WSH_SHELL_CMD_GROUP_COUNT + 3, "Groups", "Rights");
 }
 
 #if WSH_SHELL_SUBCOMMANDS
@@ -156,12 +150,10 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef_UserList(const WshShellCmd_t* pcCmd,
                 helpOnly = true;
                 break;
             case USER_LIST_OPT_FORMAT: {
-                WshShell_Char_t fmtBuf[WSH_SHELL_ENUM_VALUE_MAX_LEN] = {0};
-                if (WshShellCmd_GetOptValue(&optCtx, argc, pArgv, sizeof(fmtBuf), fmtBuf) ==
-                    WSH_SHELL_RET_STATE_SUCCESS) {
-                    if (WSH_SHELL_STRCMP(fmtBuf, "short") == 0)
-                        shortForm = true;
-                }
+                const WshShell_Char_t* format = pArgv[optCtx.TokenPos + 1];
+                if (!WshShellCmd_EnumContains(optCtx.Option, format))
+                    return WSH_SHELL_RET_STATE_ERR_PARAM;
+                shortForm = WSH_SHELL_STRCMP(format, "short") == 0;
             } break;
             case USER_LIST_OPT_DEF:
             default:
@@ -187,13 +179,12 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef_UserList(const WshShellCmd_t* pcCmd,
 
     WSH_SHELL_PRINT("Registered users:\r\n");
 
-    WshShell_Char_t rowTemplate[64];
-    WshShellDef_PrintUserHead(rowTemplate, sizeof(rowTemplate));
+    WshShellDef_PrintUserHead();
 
     for (WshShell_Size_t user = 0; user < usersNum; user++) {
         const WshShellUser_t* pcUser = WshShellUser_GetUserByIndex(&(pParentShell->Users), user);
         if (pcUser)
-            WshShellDef_PrintUserRow(pcUser, rowTemplate);
+            WshShellDef_PrintUserRow(pcUser);
     }
 
     return WSH_SHELL_RET_STATE_SUCCESS;
@@ -276,9 +267,8 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef_UserWhoami(const WshShellCmd_t* pcCm
 
     if (fieldMask == 0) {
         WSH_SHELL_PRINT("Current session:\r\n");
-        WshShell_Char_t rowTemplate[64];
-        WshShellDef_PrintUserHead(rowTemplate, sizeof(rowTemplate));
-        WshShellDef_PrintUserRow(pcParentShell->CurrUser, rowTemplate);
+        WshShellDef_PrintUserHead();
+        WshShellDef_PrintUserRow(pcParentShell->CurrUser);
         return WSH_SHELL_RET_STATE_SUCCESS;
     }
 
@@ -357,6 +347,7 @@ static const WshShellCmd_t WshShellDefUserCmd = {
     .SubCmdNum = WSH_SHELL_ARR_LEN(WshShellDefUserSubCmds),
 };
 
+#if WSH_SHELL_HISTORY
 /* clang-format off */
 #define WSH_SHELL_CMD_HIST_LIST_OPT_TABLE() \
     X_CMD_ENTRY(HIST_LIST_OPT_DEF,    WSH_SHELL_OPT_NO(WSH_SHELL_OPT_ACCESS_READ, "Print command history")) \
@@ -395,15 +386,7 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef_HistList(const WshShellCmd_t* pcCmd,
         }
     }
 
-    WshShell_Char_t cmdBuff[WSH_SHELL_INTR_BUFF_LEN];
-    WshShell_Size_t cmdNum = WshShellHistory_GetTokenNum(&(pParentShell->HistoryIO));
-
-    WSH_SHELL_PRINT("History (%d):\r\n", (int)cmdNum);
-    for (WshShell_Size_t i = cmdNum; i > 0; i--) {
-        if (WshShellHistory_GetTokenByIndex(&(pParentShell->HistoryIO), cmdBuff, sizeof(cmdBuff), i - 1))
-            WSH_SHELL_PRINT("  [%2d] %s\r\n", (int)(cmdNum - i + 1), cmdBuff);
-    }
-
+    WshShellHistory_Print(&pParentShell->HistoryIO);
     return WSH_SHELL_RET_STATE_SUCCESS;
 }
 
@@ -522,23 +505,15 @@ static const WshShellCmd_t WshShellDefHistCmd = {
     .SubCmdNum = WSH_SHELL_ARR_LEN(WshShellDefHistSubCmds),
 };
 
+#endif /* WSH_SHELL_HISTORY */
+
 #if WSH_SHELL_INTERACTIVE_MODE
 
 static void WshShellCmdDef_TokenizeCallback(WshShellIO_CommandLine_t* pInter) {
-    WshShellInteract_AppendLineBreak(pInter);
-
-    /* ParseToArgcArgv modifies the string in-place — work on a copy.
-     * Strip trailing \r\n so they don't leak into the last token. */
-    WshShell_Char_t lineCopy[WSH_SHELL_INTR_BUFF_LEN];
-    WSH_SHELL_STRNCPY(lineCopy, pInter->Buff, WSH_SHELL_INTR_BUFF_LEN - 1);
-    lineCopy[WSH_SHELL_INTR_BUFF_LEN - 1] = '\0';
-    WshShell_Size_t copyLen               = WSH_SHELL_STRLEN(lineCopy);
-    while (copyLen > 0 && (lineCopy[copyLen - 1] == '\r' || lineCopy[copyLen - 1] == '\n'))
-        lineCopy[--copyLen] = '\0';
-
+    /* The shell has saved history and clears the line when this callback returns. */
     const WshShell_Char_t* argv[WSH_SHELL_CMD_ARGS_MAX_NUM];
     WshShell_Size_t argc = 0;
-    WshShellStr_ParseToArgcArgv(lineCopy, &argc, argv, WSH_SHELL_CMD_ARGS_MAX_NUM);
+    WshShellStr_ParseToArgcArgv(pInter->Buff, &argc, argv, WSH_SHELL_CMD_ARGS_MAX_NUM);
 
     if (argc == 0) {
         WSH_SHELL_PRINT("  (empty)\r\n");
@@ -604,7 +579,9 @@ static const WshShellCmd_t WshShellDefTokenizeCmd = {
 
 static const WshShellCmd_t* const WshShellDefSubCmds[] = {
     &WshShellDefUserCmd,
+#if WSH_SHELL_HISTORY
     &WshShellDefHistCmd,
+#endif
 #if WSH_SHELL_INTERACTIVE_MODE
     &WshShellDefTokenizeCmd,
 #endif
@@ -614,18 +591,24 @@ static const WshShellCmd_t* const WshShellDefSubCmds[] = {
 
 static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell_Size_t argc,
                                             const WshShell_Char_t* pArgv[], void* pShellCtx) {
-    if ((argc > 0 && !pArgv) || !pcCmd)
-        return WSH_SHELL_RET_STATE_ERROR;
+    WshShell_t* pParentShell = (WshShell_t*)pShellCtx;
+    if (!pParentShell || !pParentShell->CurrUser || !argc || !pArgv || !pcCmd)
+        return WSH_SHELL_RET_STATE_ERR_PARAM;
 
-    WshShell_t* pParentShell       = (WshShell_t*)pShellCtx;
-    WSH_SHELL_RET_STATE_t retState = WSH_SHELL_RET_STATE_SUCCESS;
+#if WSH_SHELL_SESSION
+    WshShell_Bool_t keepRequested = false;
+    WshShell_U32_t reboots        = 0;
+#endif
+#if WSH_SHELL_HISTORY && !WSH_SHELL_SUBCOMMANDS
+    WshShell_Bool_t clearRequested = false;
+#endif
 
     for (WshShell_Size_t tokenPos = 0; tokenPos < argc;) {
         WshShellOption_Ctx_t optCtx =
             WshShellCmd_ParseOpt(pcCmd, argc, pArgv, pParentShell->CurrUser->Rights, &tokenPos);
         if (!optCtx.Option) {
             if (optCtx.ParseError)
-                retState = WSH_SHELL_RET_STATE_ERR_PARAM;
+                return WSH_SHELL_RET_STATE_ERR_PARAM;
             break;
         }
 
@@ -646,72 +629,44 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell
             } break;
 
             case WSH_SHELL_DEF_OPT_EXEC: {
-                WSH_SHELL_PRINT("Availible commands:\r\n");
-
-                const WshShell_Size_t cmdMaxLen   = WSH_SHELL_CMD_NAME_LEN;
-                const WshShell_Size_t optMaxLen   = 5;
-                const WshShell_Size_t groupMaxLen = WSH_SHELL_CMD_GROUP_COUNT + 3;
-
-                WshShell_Char_t headTemplate[64];
-                WSH_SHELL_SNPRINTF(headTemplate, sizeof(headTemplate),
-                                   WSH_SHELL_COLOR_SYS "  %%-%ds %%-%ds %%-%ds %%s\r\n" WSH_SHELL_ESC_RESET_STYLE,
-                                   (int)cmdMaxLen, (int)optMaxLen, (int)groupMaxLen);
-
-                WSH_SHELL_PRINT(headTemplate, "Command", "Opts", "Groups", "Descr");
-
-                WshShell_Char_t rowTemplate[64];
-                WSH_SHELL_SNPRINTF(rowTemplate, sizeof(rowTemplate), "  %%-%ds %%-%dd %%-%ds %%s\r\n", (int)cmdMaxLen,
-                                   (int)optMaxLen, (int)groupMaxLen);
-
-                {
-                    const WshShellCmd_t* pcDefCmd = WshShellDefCmd_GetPtr();
-                    WshShell_Char_t groupRow[WSH_SHELL_CMD_GROUP_COUNT + 1];
-                    WshShellStr_GroupBitsToStr(pcDefCmd->Groups, WSH_SHELL_CMD_GROUP_COUNT, groupRow);
-                    WSH_SHELL_PRINT(rowTemplate, pcDefCmd->Name, (int)(pcDefCmd->OptNum - 1), groupRow,
-                                    pcDefCmd->Descr);
-                }
-
-                WshShell_Size_t commandsNum = WshShellCmd_GetCmdNum(&(pParentShell->Commands));
-                for (WshShell_Size_t cmd = 0; cmd < commandsNum; cmd++) {
-                    const WshShellCmd_t* pcTargetCmd = WshShellCmd_GetCmdByIndex(&(pParentShell->Commands), cmd);
-
-                    if (pcTargetCmd == NULL)
+                WSH_SHELL_PRINT("Available commands:\r\n");
+                const int width  = WSH_SHELL_CMD_NAME_LEN;
+                const int groups = WSH_SHELL_CMD_GROUP_COUNT + 3;
+                WSH_SHELL_PRINT(WSH_SHELL_COLOR_SYS "  %-*s %-5s %-*s %s\r\n" WSH_SHELL_ESC_RESET_STYLE, width,
+                                "Command", "Opts", groups, "Groups", "Descr");
+                WshShell_Size_t count = WshShellCmd_GetCmdNum(&pParentShell->Commands);
+                for (WshShell_Size_t i = 0; i <= count; i++) {
+                    const WshShellCmd_t* cmd = i ? WshShellCmd_GetCmdByIndex(&pParentShell->Commands, i - 1) : pcCmd;
+                    if (!cmd || (i && !(cmd->Groups & pParentShell->CurrUser->Groups)))
                         continue;
-
                     WshShell_Char_t groupRow[WSH_SHELL_CMD_GROUP_COUNT + 1];
-                    WshShellStr_GroupBitsToStr(pcTargetCmd->Groups, WSH_SHELL_CMD_GROUP_COUNT, groupRow);
-
-                    WSH_SHELL_PRINT(rowTemplate, pcTargetCmd->Name, (int)(pcTargetCmd->OptNum - 1), groupRow,
-                                    pcTargetCmd->Descr);
+                    WshShellStr_GroupBitsToStr(cmd->Groups, WSH_SHELL_CMD_GROUP_COUNT, groupRow);
+                    WSH_SHELL_PRINT("  %-*s %-5d %-*s %s\r\n", width, cmd->Name, cmd->OptNum ? (int)cmd->OptNum - 1 : 0,
+                                    groups, groupRow, cmd->Descr ? cmd->Descr : "");
                 }
             } break;
 
 #if !WSH_SHELL_SUBCOMMANDS
             case WSH_SHELL_DEF_OPT_USER: {
                 WSH_SHELL_PRINT("Registered users:\r\n");
-                WshShell_Char_t rowTemplate[64];
-                WshShellDef_PrintUserHead(rowTemplate, sizeof(rowTemplate));
+                WshShellDef_PrintUserHead();
                 const WshShell_Size_t usersNum = WshShellUser_GetUsersNum(&(pParentShell->Users));
                 for (WshShell_Size_t user = 0; user < usersNum; user++) {
                     const WshShellUser_t* pcUser = WshShellUser_GetUserByIndex(&(pParentShell->Users), user);
                     if (pcUser)
-                        WshShellDef_PrintUserRow(pcUser, rowTemplate);
+                        WshShellDef_PrintUserRow(pcUser);
                 }
             } break;
 
-            case WSH_SHELL_DEF_OPT_HISTPRINT: {
-                WshShell_Size_t cmdNum = WshShellHistory_GetTokenNum(&(pParentShell->HistoryIO));
-                WshShell_Char_t cmdBuff[WSH_SHELL_INTR_BUFF_LEN];
-                for (WshShell_Size_t i = cmdNum; i > 0; i--) {
-                    if (WshShellHistory_GetTokenByIndex(&(pParentShell->HistoryIO), cmdBuff, sizeof(cmdBuff), i - 1))
-                        WSH_SHELL_PRINT("  [%d] %s\r\n", cmdNum - i + 1, cmdBuff);
-                }
-            } break;
+#if WSH_SHELL_HISTORY
+            case WSH_SHELL_DEF_OPT_HISTPRINT:
+                WshShellHistory_Print(&pParentShell->HistoryIO);
+                break;
 
-            case WSH_SHELL_DEF_OPT_HISTRST: {
-                WshShellHistory_Flush(&(pParentShell->HistoryIO));
-                WSH_SHELL_PRINT_SYS("History cleared\r\n");
-            } break;
+            case WSH_SHELL_DEF_OPT_HISTRST:
+                clearRequested = true;
+                break;
+#endif /* WSH_SHELL_HISTORY */
 #endif /* !WSH_SHELL_SUBCOMMANDS */
 
             case WSH_SHELL_DEF_OPT_CLS: {
@@ -724,35 +679,51 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell
 
             case WSH_SHELL_DEF_OPT_DEAUTH: {
                 WshShell_DeAuth(pParentShell, "command");
-            } break;
+                return WSH_SHELL_RET_STATE_SUCCESS;
+            }
 
 #if WSH_SHELL_SESSION
             case WSH_SHELL_DEF_OPT_KEEP: {
-                WshShell_U32_t reboots = 0;
-                if (WshShellCmd_GetOptValue(&optCtx, argc, pArgv, sizeof(reboots), (void*)&reboots) !=
-                    WSH_SHELL_RET_STATE_SUCCESS) {
-                    retState = WSH_SHELL_RET_STATE_ERR_PARAM;
-                    break;
-                }
-
-                if (!WshShell_SessionArm(pParentShell, reboots)) {
-                    WSH_SHELL_PRINT("Session keep failed\r\n");
-                    retState = WSH_SHELL_RET_STATE_ERROR;
-                } else if (reboots > 0) {
-                    WSH_SHELL_PRINT("Login kept across %lu reboot(s); auto-logout blocked\r\n", (unsigned long)reboots);
-                } else {
-                    WSH_SHELL_PRINT("Session keep cleared\r\n");
+                keepRequested                = true;
+                reboots                      = 0;
+                const WshShell_Char_t* value = pArgv[optCtx.TokenPos + 1];
+                if (!value || !*value)
+                    return WSH_SHELL_RET_STATE_ERR_PARAM;
+                for (; *value; value++) {
+                    unsigned digit = (unsigned)(*value - '0');
+                    if (digit > 9 || reboots > UINT32_MAX / 10 ||
+                        (reboots == UINT32_MAX / 10 && digit > UINT32_MAX % 10))
+                        return WSH_SHELL_RET_STATE_ERR_PARAM;
+                    reboots = reboots * 10 + digit;
                 }
             } break;
 #endif /* WSH_SHELL_SESSION */
 
-            default: {
-                retState = WSH_SHELL_RET_STATE_ERROR;
-            } break;
+            default:
+                return WSH_SHELL_RET_STATE_ERROR;
         }
     }
 
-    return retState;
+    /* Apply persistent changes only after the entire option list was accepted. */
+#if WSH_SHELL_SESSION
+    if (keepRequested) {
+        if (!WshShell_SessionArm(pParentShell, reboots)) {
+            WSH_SHELL_PRINT("Session keep failed\r\n");
+            return WSH_SHELL_RET_STATE_ERROR;
+        }
+        if (reboots)
+            WSH_SHELL_PRINT("Login kept across %lu reboot(s); auto-logout blocked\r\n", (unsigned long)reboots);
+        else
+            WSH_SHELL_PRINT("Session keep cleared\r\n");
+    }
+#endif
+#if WSH_SHELL_HISTORY && !WSH_SHELL_SUBCOMMANDS
+    if (clearRequested) {
+        WshShellHistory_Flush(&pParentShell->HistoryIO);
+        WSH_SHELL_PRINT_SYS("History cleared\r\n");
+    }
+#endif
+    return WSH_SHELL_RET_STATE_SUCCESS;
 }
 
 static const WshShellCmd_t WshShellDefCmd = {
@@ -768,24 +739,12 @@ static const WshShellCmd_t WshShellDefCmd = {
 #endif
 };
 
-#else /* WSH_SHELL_DEF_COMMAND */
-
-WSH_SHELL_RET_STATE_t WshShellCmdDef_Dummy(const WshShellCmd_t* pcCmd, WshShell_Size_t argc,
-                                           const WshShell_Char_t* pArgv[], void* pShellCtx) {
-    return WSH_SHELL_RET_STATE_ERR_EMPTY;
-}
-
-static const WshShellCmd_t WshShellDefCmd = {
-    .Groups  = WSH_SHELL_CMD_GROUP_ALL,
-    .Name    = "wsh",
-    .Descr   = "",
-    .Options = NULL,
-    .OptNum  = 0,
-    .Handler = WshShellCmdDef_Dummy,
-};
-
 #endif /* WSH_SHELL_DEF_COMMAND */
 
 const WshShellCmd_t* WshShellDefCmd_GetPtr(void) {
+#if WSH_SHELL_DEF_COMMAND
     return &WshShellDefCmd;
+#else
+    return NULL;
+#endif
 }

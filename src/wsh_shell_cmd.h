@@ -46,7 +46,7 @@ typedef struct WshShellCmd {
     const WshShell_Char_t* Descr;    /**< Human-readable description of the command. */
     WshShell_Size_t Groups;          /**< Command group bitmask for access control or categorization. */
     const WshShellOption_t* Options; /**< Pointer to the command's options array. */
-    WshShell_Size_t OptNum;          /**< Number of defined options. */
+    WshShell_Size_t OptNum;          /**< Array length including WSH_SHELL_OPT_END(). */
     WshShellCmdHandler_t Handler;    /**< Execution callback function. */
 #if WSH_SHELL_SUBCOMMANDS
     const struct WshShellCmd* const* SubCmds; /**< Array of pointers to nested subcommands. */
@@ -69,7 +69,8 @@ typedef struct {
  * @param[in]  pcCmdTable      Pointer to the static list of commands.
  * @param[in]  cmdNum          Number of commands in the list.
  *
- * @return WSH_SHELL_RET_STATE_SUCCESS on success.
+ * @return WSH_SHELL_RET_STATE_SUCCESS on success. Invalid tables are rejected
+ *         without modifying the registered command list.
  */
 WSH_SHELL_RET_STATE_t WshShellCmd_Attach(WshShellCmd_Table_t* pShellCommands, const WshShellCmd_t* pcCmdTable[],
                                          WshShell_Size_t cmdNum);
@@ -167,16 +168,21 @@ const WshShellOption_t* WshShellCmd_FindOptByName(const WshShellCmd_t* pcCmd, co
  * @param[in]       pcCmd      Pointer to the shell command definition.
  * @param[in]       argc       Number of arguments in the input array.
  * @param[in]       pArgv      Array of argument strings.
- * @param[in]       pArgv      User rights bitmask for access check.
+ * @param[in]       rights     User rights bitmask for access check.
  * @param[in,out]   pTokenPos  Pointer to the current token position in `pArgv`.
  *                             Will be updated to point past the parsed option.
  *
  * @return A filled option descriptor if a matching option is found,
- *         or an empty descriptor if not.
+ *         or an empty descriptor. Check ParseError before executing any action.
  */
 WshShellOption_Ctx_t WshShellCmd_ParseOpt(const WshShellCmd_t* pcCmd, WshShell_Size_t argc,
                                           const WshShell_Char_t* pArgv[], WshShell_Size_t rights,
                                           WshShell_Size_t* pTokenPos);
+
+/**
+ * @brief Check an enum value exactly and report invalid input.
+ */
+WshShell_Bool_t WshShellCmd_EnumContains(const WshShellOption_t* opt, const WshShell_Char_t* value);
 
 /**
  * @brief Retrieves the value associated with a parsed command option.
@@ -184,7 +190,7 @@ WshShellOption_Ctx_t WshShellCmd_ParseOpt(const WshShellCmd_t* pcCmd, WshShell_S
  * This function extracts the value of a command-line option parsed by
  * `WshShellCmd_ParseOpt()`, based on its type. Supported types include:
  * - `WSH_SHELL_OPTION_STR`  → copied to `pValue` as a string
- * - `WSH_SHELL_OPTION_INT`  → parsed as integer and written to `pValue`
+ * - `WSH_SHELL_OPTION_INT`  → signed 32-bit value stored in int32_t or size_t at `pValue`
  * - `WSH_SHELL_OPTION_FLOAT`→ parsed as float and written to `pValue`
  *
  * The function expects the option to be followed by its value in `pArgv`.
@@ -193,13 +199,13 @@ WshShellOption_Ctx_t WshShellCmd_ParseOpt(const WshShellCmd_t* pcCmd, WshShell_S
  * @param[in]  pOptCtx   Pointer to parsed option descriptor.
  * @param[in]  argc        Argument count.
  * @param[in]  pArgv       Argument vector (array of strings).
- * @param[in]  valueSize   Maximum size of the output buffer (used for strings).
+ * @param[in]  valueSize   Size of the destination in bytes, including any string terminator.
  * @param[out] pValue      Output buffer for value (string/int/float based on type).
  *
  * @return WSH_SHELL_RET_STATE_SUCCESS     if value was successfully retrieved,
  * @return WSH_SHELL_RET_STATE_ERR_PARAM   if input parameters are invalid,
  * @return WSH_SHELL_RET_STATE_ERR_EMPTY   if the option doesn't accept a value,
- * @return WSH_SHELL_RET_STATE_ERR_OVERFLOW if argument list is too short.
+ * @return WSH_SHELL_RET_STATE_ERR_OVERFLOW if the value cannot fit.
  */
 WSH_SHELL_RET_STATE_t WshShellCmd_GetOptValue(WshShellOption_Ctx_t* pOptCtx, WshShell_Size_t argc,
                                               const WshShell_Char_t* pArgv[], WshShell_Size_t valueSize, void* pValue);

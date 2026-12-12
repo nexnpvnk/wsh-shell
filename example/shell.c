@@ -217,7 +217,9 @@ bool Shell_Init(const char* pcHostName, const char* pcLogin, const char* pcPass,
     WshShellHistory_Init(&Shell.HistoryIO, WshShellHistory_Read, WshShellHistory_Write);
     WshShellSession_Init(&Shell.SessionIO, Shell_SessionRead, Shell_SessionWrite);
 
-    WshShellCmd_Attach(&Shell.Commands, Shell_CmdTable, WSH_SHELL_ARR_LEN(Shell_CmdTable));
+    if (WshShellCmd_Attach(&Shell.Commands, Shell_CmdTable, WSH_SHELL_ARR_LEN(Shell_CmdTable)) !=
+        WSH_SHELL_RET_STATE_SUCCESS)
+        return false;
 
     /* An armed session outranks the auto-login credentials: it is what the user
      * asked for on the previous boot. */

@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,19 +69,22 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    Shell_Init(hostname, login, pass, session);
+    if (!Shell_Init(hostname, login, pass, session)) {
+        ResetTermios();
+        return 1;
+    }
 
     for (;;) {
+        errno      = 0;
         int symbol = getchar();
-        // printf("key: %d (0x%02X)\n", symbol, (unsigned char)symbol);
-
         if (symbol == EOF) {
-            /* Real end of input (terminal/PTY closed): leave, or the loop spins
-             * on EOF at 100% CPU and the process outlives its terminal. */
             if (feof(stdin))
                 break;
-
-            /* Interrupted read: drop the error flag and keep listening. */
+            if (errno != EINTR) {
+                perror("getchar");
+                ResetTermios();
+                return 1;
+            }
             clearerr(stdin);
             continue;
         }

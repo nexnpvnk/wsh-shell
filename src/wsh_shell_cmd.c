@@ -1,81 +1,58 @@
 #include "wsh_shell_cmd.h"
 
-static WSH_SHELL_RET_STATE_t WshShellCmd_ValidateCmd(const WshShellCmd_t* pcCmd);
+#include <errno.h>
+#include <math.h>
 
-static WSH_SHELL_RET_STATE_t WshShellCmd_ValidateOptions(const WshShellCmd_t* pcCmd) {
-    WSH_SHELL_RET_STATE_t retState = WSH_SHELL_RET_STATE_SUCCESS;
-
-    if (!pcCmd->Options)
-        return retState;
-
-    const WshShellOption_t* pcOptOuter = pcCmd->Options;
-    for (; pcOptOuter->Type != WSH_SHELL_OPTION_END; pcOptOuter++) {
-        const WshShellOption_t* pcOptInner = pcOptOuter + 1;
-
-        for (; pcOptInner->Type != WSH_SHELL_OPTION_END; pcOptInner++) {
-            if (pcOptOuter->ShortName && pcOptInner->ShortName && pcOptOuter->ShortName[0] &&
-                pcOptInner->ShortName[0] && strcmp(pcOptOuter->ShortName, pcOptInner->ShortName) == 0) {
-                WSH_SHELL_PRINT_ERR("Duplicate short option name detected: %s %s\r\n", pcCmd->Name,
-                                    pcOptInner->ShortName);
-                WSH_SHELL_ASSERT(0);
-                retState = WSH_SHELL_RET_STATE_ERROR;
-            }
-
-            if (pcOptOuter->LongName && pcOptInner->LongName && pcOptOuter->LongName[0] && pcOptInner->LongName[0] &&
-                strcmp(pcOptOuter->LongName, pcOptInner->LongName) == 0) {
-                WSH_SHELL_PRINT_ERR("Duplicate long option name detected: %s %s\r\n", pcCmd->Name,
-                                    pcOptInner->LongName);
-                WSH_SHELL_ASSERT(0);
-                retState = WSH_SHELL_RET_STATE_ERROR;
-            }
-        }
-    }
-
-    return retState;
+static WshShell_Bool_t WshShellCmd_NameMatches(const WshShellOption_t* opt, const WshShell_Char_t* name) {
+    return name && *name &&
+           ((opt->ShortName && WSH_SHELL_STRCMP(opt->ShortName, name) == 0) ||
+            (opt->LongName && WSH_SHELL_STRCMP(opt->LongName, name) == 0));
 }
 
-#if WSH_SHELL_SUBCOMMANDS
-static WSH_SHELL_RET_STATE_t WshShellCmd_ValidateSubCmds(const WshShellCmd_t* pcCmd) {
-    WSH_SHELL_RET_STATE_t retState = WSH_SHELL_RET_STATE_SUCCESS;
+static WshShell_Bool_t WshShellCmd_ValidateOptions(const WshShellCmd_t* cmd) {
+    if (!cmd->Options)
+        return cmd->OptNum == 0;
+    if (!cmd->OptNum || cmd->OptNum - 1 > WSH_SHELL_CMD_OPTIONS_MAX_NUM ||
+        cmd->Options[cmd->OptNum - 1].Type != WSH_SHELL_OPTION_END)
+        return false;
 
-    if (pcCmd->SubCmdNum == 0 || !pcCmd->SubCmds)
-        return retState;
-
-    for (WshShell_Size_t i = 0; i < pcCmd->SubCmdNum; i++) {
-        const WshShellCmd_t* pcSubI = pcCmd->SubCmds[i];
-        if (!pcSubI) {
-            WSH_SHELL_PRINT_ERR("Null subcommand pointer in %s [%d]\r\n", pcCmd->Name, (int)i);
-            WSH_SHELL_ASSERT(0);
-            retState = WSH_SHELL_RET_STATE_ERROR;
-            continue;
+    for (WshShell_Size_t i = 0; i < cmd->OptNum - 1; i++) {
+        const WshShellOption_t* opt = &cmd->Options[i];
+        if ((unsigned)opt->Type >= WSH_SHELL_OPTION_END || opt->ArgNum >= WSH_SHELL_CMD_ARGS_MAX_NUM)
+            return false;
+        if (opt->Type == WSH_SHELL_OPTION_ENUM && (!opt->Enum || !opt->Enum->Values || !opt->Enum->Count))
+            return false;
+        for (WshShell_Size_t j = 0; j < i; j++) {
+            const WshShellOption_t* prev = &cmd->Options[j];
+            if (WshShellCmd_NameMatches(prev, opt->ShortName) || WshShellCmd_NameMatches(prev, opt->LongName) ||
+                (opt->Type == WSH_SHELL_OPTION_WAITS_INPUT && prev->Type == opt->Type))
+                return false;
         }
-
-        for (WshShell_Size_t j = i + 1; j < pcCmd->SubCmdNum; j++) {
-            const WshShellCmd_t* pcSubJ = pcCmd->SubCmds[j];
-            if (pcSubJ && pcSubI->Name && pcSubJ->Name && strcmp(pcSubI->Name, pcSubJ->Name) == 0) {
-                WSH_SHELL_PRINT_ERR("Duplicate subcommand name detected: %s %s\r\n", pcCmd->Name, pcSubJ->Name);
-                WSH_SHELL_ASSERT(0);
-                retState = WSH_SHELL_RET_STATE_ERROR;
-            }
-        }
-
-        WSH_SHELL_RET_STATE_t subRet = WshShellCmd_ValidateCmd(pcSubI);
-        if (subRet != WSH_SHELL_RET_STATE_SUCCESS)
-            retState = subRet;
     }
-
-    return retState;
+    return true;
 }
-#endif /* WSH_SHELL_SUBCOMMANDS */
 
-static WSH_SHELL_RET_STATE_t WshShellCmd_ValidateCmd(const WshShellCmd_t* pcCmd) {
-    WSH_SHELL_RET_STATE_t retState = WshShellCmd_ValidateOptions(pcCmd);
-#if WSH_SHELL_SUBCOMMANDS
-    WSH_SHELL_RET_STATE_t subRet = WshShellCmd_ValidateSubCmds(pcCmd);
-    if (subRet != WSH_SHELL_RET_STATE_SUCCESS)
-        retState = subRet;
+static WshShell_Bool_t WshShellCmd_ValidateTable(const WshShellCmd_t* const* table, WshShell_Size_t count,
+                                                 WshShell_Size_t depth) {
+    for (WshShell_Size_t i = 0; i < count; i++) {
+        const WshShellCmd_t* cmd = table[i];
+        if (!cmd || !cmd->Name || !*cmd->Name || !cmd->Handler || !WshShellCmd_ValidateOptions(cmd))
+            return false;
+#if WSH_SHELL_DEF_COMMAND
+        if (!depth && WSH_SHELL_STRCMP(cmd->Name, "wsh") == 0)
+            return false;
 #endif
-    return retState;
+        for (WshShell_Size_t j = 0; j < i; j++) {
+            if (WSH_SHELL_STRCMP(table[j]->Name, cmd->Name) == 0)
+                return false;
+        }
+#if WSH_SHELL_SUBCOMMANDS
+        if (cmd->SubCmdNum && (!cmd->SubCmds || depth >= WSH_SHELL_SUBCOMMANDS_MAX_DEPTH ||
+                               !WshShellCmd_ValidateTable(cmd->SubCmds, cmd->SubCmdNum, depth + 1)))
+            return false;
+#endif
+    }
+    return true;
 }
 
 WSH_SHELL_RET_STATE_t WshShellCmd_Attach(WshShellCmd_Table_t* pShellCommands, const WshShellCmd_t* pcCmdTable[],
@@ -87,24 +64,13 @@ WSH_SHELL_RET_STATE_t WshShellCmd_Attach(WshShellCmd_Table_t* pShellCommands, co
     if (pShellCommands->List != NULL)
         return WSH_SHELL_RET_STATE_ERR_BUSY;  // Already inited
 
-    WSH_SHELL_RET_STATE_t retState = WSH_SHELL_RET_STATE_SUCCESS;
-
-    for (WshShell_Size_t cmd = 0; cmd < cmdNum; cmd++) {
-        const WshShellCmd_t* pcCmd = pcCmdTable[cmd];
-        if (pcCmd == NULL) {
-            WSH_SHELL_ASSERT(0);
-            continue;
-        }
-
-        WSH_SHELL_RET_STATE_t vRet = WshShellCmd_ValidateCmd(pcCmd);
-        if (vRet != WSH_SHELL_RET_STATE_SUCCESS)
-            retState = vRet;
+    if (!WshShellCmd_ValidateTable(pcCmdTable, cmdNum, 0)) {
+        WSH_SHELL_PRINT_ERR("Invalid or duplicate command or option\r\n");
+        return WSH_SHELL_RET_STATE_ERROR;
     }
-
     pShellCommands->List = pcCmdTable;
     pShellCommands->Num  = cmdNum;
-
-    return retState;
+    return WSH_SHELL_RET_STATE_SUCCESS;
 }
 
 void WshShellCmd_DeAttach(WshShellCmd_Table_t* pShellCommands) {
@@ -141,7 +107,7 @@ const WshShellCmd_t* WshShellCmd_SearchCmd(const WshShellCmd_Table_t* pcShellCom
 
     for (WshShell_Size_t cmd = 0; cmd < WshShellCmd_GetCmdNum(pcShellCommands); cmd++) {
         const WshShellCmd_t* pcCmd = WshShellCmd_GetCmdByIndex(pcShellCommands, cmd);
-        if (WSH_SHELL_STRNCMP(pcCmd->Name, pcCmdName, WSH_SHELL_CMD_NAME_LEN) == 0)
+        if (WSH_SHELL_STRCMP(pcCmd->Name, pcCmdName) == 0)
             return pcCmd;
     }
 
@@ -172,7 +138,7 @@ const WshShellCmd_t* WshShellCmd_SearchSubCmd(const WshShellCmd_t* pcCmd, const 
         if (!pcSub || !pcSub->Name)
             continue;
 
-        if (WSH_SHELL_STRNCMP(pcSub->Name, pcSubName, WSH_SHELL_CMD_NAME_LEN) == 0)
+        if (WSH_SHELL_STRCMP(pcSub->Name, pcSubName) == 0)
             return pcSub;
     }
 
@@ -180,191 +146,137 @@ const WshShellCmd_t* WshShellCmd_SearchSubCmd(const WshShellCmd_t* pcCmd, const 
 }
 #endif /* WSH_SHELL_SUBCOMMANDS */
 
-const WshShellOption_t* WshShellCmd_FindOptByName(const WshShellCmd_t* pcCmd, const WshShell_Char_t* pcName) {
-    if (!pcCmd || !pcName || !pcCmd->Options)
+static const WshShellOption_t* WshShellCmd_FindOpt(const WshShellCmd_t* cmd, const WshShell_Char_t* name,
+                                                   WshShell_Bool_t allowInput) {
+    if (!cmd || !cmd->Options)
         return NULL;
-
-    const WshShell_Size_t strLen = WSH_SHELL_STRLEN(pcName);
-
-    const WshShellOption_t* pcOpt = pcCmd->Options;
-    for (; pcOpt->Type != WSH_SHELL_OPTION_END; pcOpt++) {
-        if (pcOpt->ShortName && strLen <= WSH_SHELL_OPTION_SHORT_NAME_LEN &&
-            WSH_SHELL_STRNCMP(pcOpt->ShortName, pcName, strLen + 1) == 0)
-            return pcOpt;
-        if (pcOpt->LongName && WSH_SHELL_STRNCMP(pcOpt->LongName, pcName, WSH_SHELL_OPTION_LONG_NAME_LEN) == 0)
-            return pcOpt;
-    }
-    return NULL;
-}
-
-static const WshShellOption_t* WshShellCmd_FindOpt(const WshShellCmd_t* pcCmd, const WshShell_Char_t* pcStr,
-                                                   WshShell_Size_t strLen) {
-    WSH_SHELL_ASSERT(pcCmd && pcStr);
-    if (!pcCmd || !pcStr)
-        return NULL;
-
-    const WshShellOption_t* pcWaitsInputOpt = NULL;
-
-    const WshShellOption_t* pcOpt = pcCmd->Options;
-    for (; pcOpt->Type != WSH_SHELL_OPTION_END; pcOpt++) {
-        switch (pcOpt->Type) {
-            case WSH_SHELL_OPTION_NO:
-                continue;
-
-            case WSH_SHELL_OPTION_WAITS_INPUT:
-                pcWaitsInputOpt = pcOpt;
-                continue;
-
-            default: {
-                WshShell_Bool_t isShort        = (strLen <= WSH_SHELL_OPTION_SHORT_NAME_LEN);
-                const WshShell_Char_t* pRefStr = isShort ? pcOpt->ShortName : pcOpt->LongName;
-                WshShell_Size_t cmpLen         = isShort ? strLen + 1 : WSH_SHELL_OPTION_LONG_NAME_LEN;
-
-                if (pRefStr && WSH_SHELL_STRNCMP(pRefStr, pcStr, cmpLen) == 0)
-                    return pcOpt;
-            }
+    const WshShellOption_t* fallback = NULL;
+    for (const WshShellOption_t* opt = cmd->Options; opt->Type != WSH_SHELL_OPTION_END; opt++) {
+        if (opt->Type == WSH_SHELL_OPTION_NO) {
+            if (!name)
+                return opt;
+        } else if (opt->Type == WSH_SHELL_OPTION_WAITS_INPUT) {
+            if (name && allowInput)
+                fallback = opt;
+        } else if (WshShellCmd_NameMatches(opt, name)) {
+            return opt;
         }
     }
-
-    return pcWaitsInputOpt;
+    return fallback;
 }
+
+const WshShellOption_t* WshShellCmd_FindOptByName(const WshShellCmd_t* pcCmd, const WshShell_Char_t* pcName) {
+    return pcName ? WshShellCmd_FindOpt(pcCmd, pcName, false) : NULL;
+}
+
 WshShellOption_Ctx_t WshShellCmd_ParseOpt(const WshShellCmd_t* pcCmd, WshShell_Size_t argc,
                                           const WshShell_Char_t* pArgv[], WshShell_Size_t rights,
                                           WshShell_Size_t* pTokenPos) {
     WSH_SHELL_ASSERT(pcCmd && pArgv && argc > 0 && pTokenPos);
-
-    WshShellOption_Ctx_t optCtx = {0};
-    if (!pcCmd || !pArgv || argc == 0 || !pTokenPos || *pTokenPos >= argc)
-        return optCtx;
-
-    /* Always skip command token */
-    if (*pTokenPos == 0)
-        (*pTokenPos)++;
-
-    WshShell_Size_t startTokenPos = *pTokenPos;
-
-    /* Try to find option in argv */
-    while (*pTokenPos < argc) {
-        const WshShell_Char_t* pcStr  = pArgv[*pTokenPos];
-        WshShell_Size_t strLen        = WSH_SHELL_STRLEN(pcStr);
-        const WshShellOption_t* pcOpt = WshShellCmd_FindOpt(pcCmd, pcStr, strLen);
-
-        if (!pcOpt) {
-            WSH_SHELL_PRINT_WARN("Unknown option: %s\r\n", pcStr);
-            /* Signal parse error to the caller via ParseError flag.
-             * Advance past the bad token so the OPTION_NO fallback
-             * (tokenPos == startTokenPos check) is not triggered. */
-            optCtx.ParseError = true;
-            (*pTokenPos)++;
-            break;
-        }
-
-        /* Verify enough tokens follow for all required arguments */
-        if (pcOpt->ArgNum > 0 && *pTokenPos + pcOpt->ArgNum >= argc) {
-            WSH_SHELL_PRINT_WARN("Option %s requires %d argument(s)\r\n", pcStr, (int)pcOpt->ArgNum);
-            optCtx.ParseError = true;
-            (*pTokenPos)++;
-            break;
-        }
-
-        optCtx.Option   = pcOpt;
-        optCtx.TokenPos = *pTokenPos;
-
-        if (pcOpt->Type == WSH_SHELL_OPTION_WAITS_INPUT) {
-            *pTokenPos = argc;
-        } else {
-            *pTokenPos += pcOpt->ArgNum + 1;
-        }
-
-        break;
+    WshShellOption_Ctx_t ctx = {0};
+    if (!pcCmd || !pArgv || !argc || !pTokenPos) {
+        ctx.ParseError = true;
+        return ctx;
     }
+    if (*pTokenPos >= argc)
+        return ctx;
 
-    /* If no option found and no tokens were skipped — use OPTION_NO (empty call) */
-    if (!optCtx.Option && *pTokenPos == startTokenPos) {
-        const WshShellOption_t* pcOpt = pcCmd->Options;
-        for (; pcOpt->Type != WSH_SHELL_OPTION_END; pcOpt++) {
-            if (pcOpt->Type == WSH_SHELL_OPTION_NO) {
-                optCtx.Option   = pcOpt;
-                optCtx.TokenPos = *pTokenPos;
-                break;
-            }
+    WshShell_Size_t pos         = *pTokenPos ? *pTokenPos : 1;
+    const WshShell_Char_t* name = pos < argc ? pArgv[pos] : NULL;
+    const WshShellOption_t* opt = WshShellCmd_FindOpt(pcCmd, name, true);
+    *pTokenPos                  = argc;
+    if (pos < argc && !name) {
+        ctx.ParseError = true;
+    } else if (!opt) {
+        if (name) {
+            WSH_SHELL_PRINT_WARN("Unknown option: %s\r\n", name);
+            ctx.ParseError = true;
         }
+    } else if (!(opt->Access & rights) && !(rights & WSH_SHELL_OPT_ACCESS_ADMIN)) {
+        WshShell_Char_t optRights[5], userRights[5];
+        WshShellStr_AccessBitsToStr(opt->Access, optRights);
+        WshShellStr_AccessBitsToStr(rights, userRights);
+        WSH_SHELL_PRINT_ERR("No access rights for option (%s), user (%s)\r\n", optRights, userRights);
+        ctx.ParseError = true;
+    } else if (pos < argc && opt->ArgNum >= argc - pos) {
+        WSH_SHELL_PRINT_WARN("Option %s requires %d argument(s)\r\n", name, (int)opt->ArgNum);
+        ctx.ParseError = true;
+    } else {
+        ctx.Option   = opt;
+        ctx.TokenPos = pos;
+        if (pos < argc && opt->Type != WSH_SHELL_OPTION_WAITS_INPUT)
+            *pTokenPos = pos + 1 + opt->ArgNum;
     }
+    return ctx;
+}
 
-    /* Access rights check (single point) */
-    if (optCtx.Option) {
-        if (((optCtx.Option->Access & rights) == 0) && !(rights & WSH_SHELL_OPT_ACCESS_ADMIN)) {
-
-            WshShell_Char_t optRightsRow[5];
-            WshShell_Char_t usrRightsRow[5];
-            WshShellStr_AccessBitsToStr(optCtx.Option->Access, optRightsRow);
-            WshShellStr_AccessBitsToStr(rights, usrRightsRow);
-
-            WSH_SHELL_PRINT_ERR("No access rights for option (%s), user (%s)\r\n", optRightsRow, usrRightsRow);
-
-            optCtx.Option = NULL;
-        }
+WshShell_Bool_t WshShellCmd_EnumContains(const WshShellOption_t* opt, const WshShell_Char_t* value) {
+    if (!opt || !value || !opt->Enum || !opt->Enum->Values)
+        return false;
+    for (WshShell_Size_t i = 0; i < opt->Enum->Count; i++) {
+        const WshShell_Char_t* item = opt->Enum->Values[i];
+        if (item && WSH_SHELL_STRCMP(value, item) == 0)
+            return true;
     }
-
-    return optCtx;
+    WSH_SHELL_PRINT_WARN("Invalid value \"%s\" for %s\r\n", value, opt->LongName ? opt->LongName : "option");
+    return false;
 }
 
 WSH_SHELL_RET_STATE_t WshShellCmd_GetOptValue(WshShellOption_Ctx_t* pOptCtx, WshShell_Size_t argc,
                                               const WshShell_Char_t* pArgv[], WshShell_Size_t valueSize, void* pValue) {
-    WSH_SHELL_ASSERT(pOptCtx && pOptCtx->Option && pArgv && pValue && valueSize);
-    if (!pOptCtx || !pOptCtx->Option || !pArgv || !pValue || valueSize == 0)
+    if (!pOptCtx || !pOptCtx->Option || pOptCtx->ParseError || !pArgv || !pValue || !valueSize)
         return WSH_SHELL_RET_STATE_ERR_PARAM;
-
-    if (argc < 2 || pOptCtx->TokenPos == 0)
+    if (argc < 2 || !pOptCtx->TokenPos || pOptCtx->TokenPos >= argc - 1)
         return WSH_SHELL_RET_STATE_ERR_EMPTY;
 
-    WshShell_Size_t valIdx = pOptCtx->TokenPos + 1;
-    if (valIdx >= argc)
-        return WSH_SHELL_RET_STATE_ERR_EMPTY;
-
+    const WshShell_Char_t* value = pArgv[pOptCtx->TokenPos + 1];
+    if (!value)
+        return WSH_SHELL_RET_STATE_ERR_PARAM;
+    WshShell_Char_t* end = NULL;
     switch (pOptCtx->Option->Type) {
-        case WSH_SHELL_OPTION_STR:
-            WSH_SHELL_STRNCPY((WshShell_Char_t*)pValue, pArgv[valIdx], valueSize);
-            break;
-
-        case WSH_SHELL_OPTION_INT:
-            /* base 0 → auto-detect: 0x prefix → hex, 0 prefix → octal, else decimal */
-            *((WshShell_Size_t*)pValue) = WSH_SHELL_STRTOL(pArgv[valIdx], NULL, 0);
-            break;
-
-        case WSH_SHELL_OPTION_FLOAT:
-            *((float*)pValue) = WSH_SHELL_STRTOF(pArgv[valIdx], NULL);
-            break;
-
         case WSH_SHELL_OPTION_ENUM:
-            if (pOptCtx->Option->Enum) {
-                const WshShellOptionEnum_t* pEnum = pOptCtx->Option->Enum;
-                WshShell_Bool_t found             = false;
-                for (WshShell_Size_t i = 0; i < pEnum->Count; i++) {
-                    if (WSH_SHELL_STRNCMP(pArgv[valIdx], pEnum->Values[i], WSH_SHELL_ENUM_VALUE_MAX_LEN) == 0) {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) {
-                    WSH_SHELL_PRINT_WARN("Invalid value \"%s\" for %s\r\n", pArgv[valIdx], pOptCtx->Option->LongName);
-                    return WSH_SHELL_RET_STATE_ERR_PARAM;
-                }
-            }
-            WSH_SHELL_STRNCPY((WshShell_Char_t*)pValue, pArgv[valIdx], valueSize);
+        case WSH_SHELL_OPTION_STR: {
+            if (pOptCtx->Option->Type == WSH_SHELL_OPTION_ENUM && !WshShellCmd_EnumContains(pOptCtx->Option, value))
+                return WSH_SHELL_RET_STATE_ERR_PARAM;
+            WshShell_Size_t len = WSH_SHELL_STRNLEN(value, valueSize);
+            if (len == valueSize)
+                return WSH_SHELL_RET_STATE_ERR_OVERFLOW;
+            WSH_SHELL_MEMCPY(pValue, value, len + 1);
             break;
-
-        case WSH_SHELL_OPTION_NO:
-        case WSH_SHELL_OPTION_HELP:
-        case WSH_SHELL_OPTION_WO_PARAM:
-        case WSH_SHELL_OPTION_MULTI_ARG:
-        case WSH_SHELL_OPTION_WAITS_INPUT:
-        case WSH_SHELL_OPTION_END:
-        case WSH_SHELL_OPTION_ENUM_SIZE:
+        }
+        case WSH_SHELL_OPTION_INT: {
+            errno       = 0;
+            long parsed = WSH_SHELL_STRTOL(value, &end, 0);
+            if (!end || end == value || *end)
+                return WSH_SHELL_RET_STATE_ERR_PARAM;
+            if (errno == ERANGE || parsed < INT32_MIN || parsed > INT32_MAX)
+                return WSH_SHELL_RET_STATE_ERR_OVERFLOW;
+            if (valueSize == sizeof(WshShell_S32_t)) {
+                WshShell_S32_t number = (WshShell_S32_t)parsed;
+                WSH_SHELL_MEMCPY(pValue, &number, sizeof(number));
+            } else if (valueSize == sizeof(WshShell_Size_t)) {
+                WshShell_Size_t number = (WshShell_Size_t)parsed;
+                WSH_SHELL_MEMCPY(pValue, &number, sizeof(number));
+            } else {
+                return WSH_SHELL_RET_STATE_ERR_PARAM;
+            }
+            break;
+        }
+#if !defined(WSH_SHELL_OPTION_FLOAT_ENABLE) || WSH_SHELL_OPTION_FLOAT_ENABLE
+        case WSH_SHELL_OPTION_FLOAT: {
+            if (valueSize != sizeof(float))
+                return WSH_SHELL_RET_STATE_ERR_PARAM;
+            errno        = 0;
+            float number = WSH_SHELL_STRTOF(value, &end);
+            if (!end || end == value || *end || !isfinite(number) || errno == ERANGE)
+                return WSH_SHELL_RET_STATE_ERR_PARAM;
+            WSH_SHELL_MEMCPY(pValue, &number, sizeof(number));
+            break;
+        }
+#endif
         default:
             return WSH_SHELL_RET_STATE_ERR_EMPTY;
     }
-
     return WSH_SHELL_RET_STATE_SUCCESS;
 }
 
@@ -373,59 +285,34 @@ void WshShellCmd_PrintOptionsOverview(const WshShellCmd_t* pcCmd) {
     if (!pcCmd)
         return;
 
-    WSH_SHELL_PRINT_SYS("%s\r\n", pcCmd->Descr);
+    WSH_SHELL_PRINT_SYS("%s\r\n", pcCmd->Descr ? pcCmd->Descr : "");
 
 #if WSH_SHELL_CMD_PRINT_OPT_OVERVIEW
-
-    const WshShell_Size_t shortNameMaxLen = WSH_SHELL_OPTION_SHORT_NAME_LEN + 5;
-    const WshShell_Size_t longNameMaxLen  = WSH_SHELL_OPTION_LONG_NAME_LEN;
-    const WshShell_Size_t typeMaxLen      = 10;
-    const WshShell_Size_t accessMaxLen    = 6;
-
     if (pcCmd->Options) {
+        const int shortWidth = WSH_SHELL_OPTION_SHORT_NAME_LEN + 5;
+        const int longWidth  = WSH_SHELL_OPTION_LONG_NAME_LEN;
         WSH_SHELL_PRINT_SYS("\r\nOptions overview:\r\n");
-
-        WshShell_Char_t headTemplate[64];
-        WSH_SHELL_SNPRINTF(headTemplate, sizeof(headTemplate),
-                           WSH_SHELL_COLOR_SYS "  %%-%ds %%-%ds %%-%ds %%-%ds %%s\r\n" WSH_SHELL_ESC_RESET_STYLE,
-                           (int)shortNameMaxLen, (int)longNameMaxLen, (int)typeMaxLen, (int)accessMaxLen);
-
-        WSH_SHELL_PRINT(headTemplate, "Short", "Long", "Type", "Access", "Descr");
-
-        WshShell_Char_t rowTemplate[64];
-        WSH_SHELL_SNPRINTF(rowTemplate, sizeof(rowTemplate), "  %%-%ds %%-%ds %%-%ds %%-%ds %%s\r\n",
-                           (int)shortNameMaxLen, (int)longNameMaxLen, (int)typeMaxLen, (int)accessMaxLen);
-
-        const WshShellOption_t* pcOpt = pcCmd->Options;
-        for (; pcOpt->Type != WSH_SHELL_OPTION_END; pcOpt++) {
-            if (pcOpt->Type == WSH_SHELL_OPTION_WAITS_INPUT)
+        WSH_SHELL_PRINT(WSH_SHELL_COLOR_SYS "  %-*s %-*s %-10s %-6s %s\r\n" WSH_SHELL_ESC_RESET_STYLE, shortWidth,
+                        "Short", longWidth, "Long", "Type", "Access", "Descr");
+        for (const WshShellOption_t* opt = pcCmd->Options; opt->Type != WSH_SHELL_OPTION_END; opt++) {
+            if (opt->Type == WSH_SHELL_OPTION_WAITS_INPUT)
                 continue;
-
-            WshShell_Char_t accessRow[8];
-            WshShellStr_AccessBitsToStr(pcOpt->Access, accessRow);
-            WSH_SHELL_PRINT(rowTemplate, pcOpt->ShortName, pcOpt->LongName, WshShell_OptTypeStr_Get(pcOpt->Type),
-                            accessRow, pcOpt->Descr);
+            WshShell_Char_t access[5];
+            WshShellStr_AccessBitsToStr(opt->Access, access);
+            WSH_SHELL_PRINT("  %-*s %-*s %-10s %-6s %s\r\n", shortWidth, opt->ShortName ? opt->ShortName : "",
+                            longWidth, opt->LongName ? opt->LongName : "", WshShell_OptTypeStr_Get(opt->Type), access,
+                            opt->Descr ? opt->Descr : "");
         }
     }
 
 #if WSH_SHELL_SUBCOMMANDS
-    if (pcCmd->SubCmdNum > 0 && pcCmd->SubCmds != NULL) {
-        const WshShell_Size_t subNameMaxLen = WSH_SHELL_CMD_NAME_LEN;
-
-        WshShell_Char_t subHeadTemplate[64];
-        WSH_SHELL_SNPRINTF(subHeadTemplate, sizeof(subHeadTemplate),
-                           WSH_SHELL_COLOR_SYS "\r\nSubcommands:\r\n  %%-%ds %%s\r\n" WSH_SHELL_ESC_RESET_STYLE,
-                           (int)subNameMaxLen);
-        WSH_SHELL_PRINT(subHeadTemplate, "Name", "Descr");
-
-        WshShell_Char_t subRowTemplate[32];
-        WSH_SHELL_SNPRINTF(subRowTemplate, sizeof(subRowTemplate), "  %%-%ds %%s\r\n", (int)subNameMaxLen);
-
+    if (pcCmd->SubCmdNum && pcCmd->SubCmds) {
+        WSH_SHELL_PRINT(WSH_SHELL_COLOR_SYS "\r\nSubcommands:\r\n  %-*s %s\r\n" WSH_SHELL_ESC_RESET_STYLE,
+                        (int)WSH_SHELL_CMD_NAME_LEN, "Name", "Descr");
         for (WshShell_Size_t i = 0; i < pcCmd->SubCmdNum; i++) {
-            const WshShellCmd_t* pcSub = pcCmd->SubCmds[i];
-            if (!pcSub || !pcSub->Name)
-                continue;
-            WSH_SHELL_PRINT(subRowTemplate, pcSub->Name, pcSub->Descr ? pcSub->Descr : "");
+            const WshShellCmd_t* sub = pcCmd->SubCmds[i];
+            if (sub && sub->Name)
+                WSH_SHELL_PRINT("  %-*s %s\r\n", (int)WSH_SHELL_CMD_NAME_LEN, sub->Name, sub->Descr ? sub->Descr : "");
         }
     }
 #endif /* WSH_SHELL_SUBCOMMANDS */
