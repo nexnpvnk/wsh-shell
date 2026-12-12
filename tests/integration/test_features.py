@@ -62,6 +62,7 @@ class TestSubcommands:
         result = session.run("wsh user nosuchsubcmd")
         assert "[WARN]" in result.text
         assert "nosuchsubcmd" in result.text
+        assert not result.ok
 
 
 # ── Enum option type ──────────────────────────────────────────────────────────
@@ -78,3 +79,5 @@ class TestEnumOptions:
         result = session.run("wsh user list --format nosuchformat")
         assert "[WARN]" in result.text
         assert "nosuchformat" in result.text
+        assert not result.ok
+        assert "Registered users" not in result.text

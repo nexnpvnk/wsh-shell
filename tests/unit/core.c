@@ -1,0 +1,198 @@
+/* Invariants that are easier to inspect at the C API than through a PTY. */
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "wsh_shell.h"
+#include <assert.h>
+
+static WshShellHistory_t storage;
+static unsigned reads, writes, calls;
+
+static WshShellHistory_t history_read(void) {
+    reads++;
+    return storage;
+}
+
+static void history_write(WshShellHistory_t history) {
+    writes++;
+    storage = history;
+}
+
+static void check_history(void) {
+    WshShellHistoryIO_t io;
+    WshShellHistory_Init(&io, history_read, history_write);
+    char padding[WSH_SHELL_HISTORY_BUFF_SIZE - 3];
+    memset(padding, 'x', sizeof(padding));
+    WshShellHistory_SaveCmd(&io, padding, sizeof(padding));
+    WshShellHistory_SaveCmd(&io, "abcd", 4); /* straddles the end of the ring */
+    unsigned previous = writes;
+    WshShellHistory_SaveCmd(&io, "abcd", 4);
+    assert(writes == previous);
+    WshShellHistory_SaveCmd(&io, "ab", 2);
+    assert(WshShellHistory_GetTokenNum(&io) == 2);
+    char out[5];
+    assert(WshShellHistory_GetTokenByIndex(&io, out, 4, 1) == 0);
+    assert(WshShellHistory_GetTokenByIndex(&io, out, sizeof(out), 1) == 4);
+    assert(!strcmp(out, "abcd"));
+    assert(WshShellHistory_GetPrevCmd(&io, out, 3) == 2 && !strcmp(out, "ab"));
+    assert(WshShellHistory_GetPrevCmd(&io, out, sizeof(out)) == 4 && !strcmp(out, "abcd"));
+    assert(WshShellHistory_GetNextCmd(&io, out, sizeof(out)) == 2 && !strcmp(out, "ab"));
+    reads = 0;
+    WshShellHistory_Print(&io);
+    assert(reads == 1);
+    WshShellHistory_SaveCmd(&io, "next", 4);
+    assert(WshShellHistory_GetPrevCmd(&io, out, sizeof(out)) == 4 && !strcmp(out, "next"));
+    storage.Data.HeadIdx = sizeof(storage.Data.StorageBuff);
+    assert(!WshShellHistory_GetTokenNum(&io));
+    WshShellHistory_Flush(&io);
+}
+
+static void check_values(void) {
+    WshShellOption_t opt     = {1, WSH_SHELL_OPT_INT(WSH_SHELL_OPT_ACCESS_ANY, "-n", "--count", "")};
+    WshShellOption_Ctx_t ctx = {.Option = &opt, .TokenPos = 1};
+    const char* argv[]       = {"test", "-n", "0x2a"};
+    uint32_t result[]        = {7, 0xabcdef98};
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, 4, result) == WSH_SHELL_RET_STATE_SUCCESS);
+    assert(result[0] == 42 && result[1] == 0xabcdef98);
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, 2, result) != WSH_SHELL_RET_STATE_SUCCESS);
+    argv[2] = "2147483648";
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, 4, result) == WSH_SHELL_RET_STATE_ERR_OVERFLOW);
+    argv[2] = "2min";
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, 4, result) == WSH_SHELL_RET_STATE_ERR_PARAM);
+    assert(result[0] == 42 && result[1] == 0xabcdef98);
+    opt.Type     = WSH_SHELL_OPTION_STR;
+    char text[5] = "old";
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, 4, text) == WSH_SHELL_RET_STATE_ERR_OVERFLOW);
+    assert(!strcmp(text, "old"));
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, sizeof(text), text) == WSH_SHELL_RET_STATE_SUCCESS);
+    assert(!strcmp(text, "2min"));
+    opt.Type = WSH_SHELL_OPTION_FLOAT;
+    float f  = 1;
+    argv[2]  = "nan";
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, sizeof(f), &f) != WSH_SHELL_RET_STATE_SUCCESS);
+    assert(f == 1);
+#if WSH_SHELL_OPTION_FLOAT_ENABLE
+    argv[2] = "2.5";
+    assert(WshShellCmd_GetOptValue(&ctx, 3, argv, sizeof(f), &f) == WSH_SHELL_RET_STATE_SUCCESS);
+    assert(f == 2.5f);
+#endif
+}
+
+static WSH_SHELL_RET_STATE_t run(const WshShellCmd_t* cmd, size_t argc, const char* argv[], void* shell) {
+    (void)cmd;
+    (void)argv;
+    (void)shell;
+    assert(argc == 1);
+    calls++;
+    return WSH_SHELL_RET_STATE_SUCCESS;
+}
+
+static void send(WshShell_t* shell, const char* input) {
+    while (*input)
+        WshShell_InsertChar(shell, *input++);
+}
+
+#if WSH_SHELL_SESSION
+static WshShellSession_t persisted;
+static WshShellSession_t read_session(void) {
+    return persisted;
+}
+static void ignore_write(WshShellSession_t session) {
+    (void)session;
+}
+static void save_session(WshShellSession_t session) {
+    persisted = session;
+}
+#endif
+
+static void check_completion(void) {
+    WshShellCmd_t cmd    = {.Name = "other", .Groups = 1, .Handler = run};
+    WshShellCmd_t target = {.Name = "timer", .Groups = 1, .Handler = run};
+    const WshShellCmd_t* entries[WSH_SHELL_AUTOCOMPLETE_MAX_CANDIDATES + 1];
+    for (size_t i = 0; i < WSH_SHELL_AUTOCOMPLETE_MAX_CANDIDATES; i++)
+        entries[i] = &cmd;
+    entries[WSH_SHELL_AUTOCOMPLETE_MAX_CANDIDATES] = &target;
+    WshShellCmd_Table_t table                      = {.List = entries, .Num = WSH_SHELL_ARR_LEN(entries)};
+    char line[WSH_SHELL_INTR_BUFF_LEN]             = "ti";
+    assert(WshShellAutocomplete_Try(line, 2, &table));
+    assert(!strcmp(line, "timer "));
+    assert(!WshShellAutocomplete_Try(line, sizeof(line), &table));
+    memset(line, ' ', sizeof(line) - 3);
+    memcpy(line + sizeof(line) - 3, "ti", 3);
+    assert(!WshShellAutocomplete_Try(line, sizeof(line) - 1, &table));
+    assert(!strcmp(line + sizeof(line) - 3, "ti"));
+}
+
+static void check_shell(void) {
+    WshShell_t shell;
+    assert(WshShell_Init(&shell, "test", "", NULL) == WSH_SHELL_RET_STATE_SUCCESS);
+    WshShellHistory_Init(&shell.HistoryIO, history_read, history_write);
+    WshShellCmd_t cmd            = {.Name = "run", .Groups = 1, .Handler = run};
+    const WshShellCmd_t* table[] = {&cmd, &cmd};
+    assert(WshShellCmd_Attach(&shell.Commands, table, 2) != WSH_SHELL_RET_STATE_SUCCESS);
+    assert(!shell.Commands.List && !shell.Commands.Num);
+#if WSH_SHELL_SUBCOMMANDS
+    cmd.SubCmds   = table;
+    cmd.SubCmdNum = 1;
+    assert(WshShellCmd_Attach(&shell.Commands, table, 1) != WSH_SHELL_RET_STATE_SUCCESS);
+    cmd.SubCmdNum = 0;
+    cmd.SubCmds   = NULL;
+#endif
+    assert(WshShellCmd_Attach(&shell.Commands, table, 1) == WSH_SHELL_RET_STATE_SUCCESS);
+    send(&shell, "\rlogin\rprivate");
+    assert(!strcmp(shell.CommandLine.Buff, "*******"));
+    WshShellIO_PrintInterBuff(&shell.CommandLine);
+    send(&shell, "\x1b[D\x1b[A\x1b[3~\x03");
+    assert(!shell.TmpAuth.Pass[0]);
+    assert(!shell.CommandLine.Len && !shell.TmpAuth.Login[0]);
+    const WshShellUser_t user = {.Login = "reader", .Rights = WSH_SHELL_OPT_ACCESS_READ, .Groups = 1};
+    shell.CurrUser            = &user;
+    send(&shell, "ruXn\x1b[D\x1b[D\x1b[3~\r\n");
+    assert(calls == 1);
+    send(&shell, "run");
+    for (size_t i = 3; i < sizeof(shell.CommandLine.Buff) - 1; i++)
+        WshShell_InsertChar(&shell, ' ');
+    assert(!shell.CommandLine.Buff[sizeof(shell.CommandLine.Buff) - 1]);
+    send(&shell, "\r");
+    assert(calls == 2);
+    for (size_t i = 0; i < sizeof(shell.CommandLine.Buff); i++)
+        WshShell_InsertChar(&shell, i < 3 ? "run"[i] : ' ');
+    assert(!shell.CommandLine.Buff[sizeof(shell.CommandLine.Buff) - 1]);
+    send(&shell, "\rrun a b c d e f g h i j k l m n o p\r");
+    assert(calls == 2);
+#if WSH_SHELL_SUBCOMMANDS
+    send(&shell, "wsh history clear\r");
+    send(&shell, "wsh user list --format sh\t");
+    assert(!strcmp(shell.CommandLine.Buff, "wsh user list --format short "));
+#else
+    send(&shell, "wsh --histrst\r");
+    send(&shell, "wsh -p --cl\t");
+    assert(!strcmp(shell.CommandLine.Buff, "wsh -p --cls "));
+#endif
+    assert(WshShellHistory_GetTokenNum(&shell.HistoryIO) >= 2);
+    send(&shell, "\x03run\r");
+    assert(calls == 3);
+#if WSH_SHELL_SESSION
+    shell.Users = (WshShellUser_Table_t){.List = &user, .Num = 1};
+    WshShellSession_Init(&shell.SessionIO, read_session, save_session);
+    assert(WshShell_SessionArm(&shell, 2));
+    shell.SessionIO.Write = ignore_write;
+    assert(!WshShell_SessionArm(&shell, 1));
+    shell.CurrUser = NULL;
+    assert(!WshShell_SessionRestore(&shell) && !shell.CurrUser);
+    shell.SessionIO.Write = save_session;
+    WshShellSession_Store(&shell.SessionIO, (WshShellSession_t){.UserIdx = 2, .RebootsLeft = 1});
+    assert(!WshShell_SessionRestore(&shell));
+    shell.CurrUser = &user;
+#endif
+    send(&shell, "wsh --deauth --ping\r");
+    assert(!shell.CurrUser && !shell.CommandLine.Len && !shell.Interact.Handler);
+}
+
+int main(void) {
+    check_history();
+    check_values();
+    check_completion();
+    check_shell();
+    return 0;
+}

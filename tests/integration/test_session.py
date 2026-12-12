@@ -82,6 +82,13 @@ class TestSessionArm:
     def test_status_is_quiet_without_a_session(self, device: Device) -> None:
         assert "Session keep" not in _status(device.boot())
 
+    def test_invalid_budget_preserves_previous_session(self, device: Device) -> None:
+        adapter = device.boot()
+        assert adapter.execute("wsh --keep 08").ok
+        for value in ("-1", "abc", "2min", "4294967296", "0 --invalid"):
+            assert not adapter.execute(f"wsh --keep {value}").ok
+            assert "Session keep: 8 reboot(s) left" in _status(adapter)
+
     def test_short_flag_matches_long_flag(self, device: Device) -> None:
         adapter = device.boot()
         adapter.execute("wsh -k 2")
