@@ -28,7 +28,7 @@ extern "C" {
 /** @name Control characters */
 ///@{
 #define WSH_SHELL_SYM_BACKSPACE '\b' /**< Backspace character */
-#define WSH_SHELL_SYM_DELETE    0x7f /**< Delete (DEL) character */
+#define WSH_SHELL_SYM_DELETE    0x7f /**< ASCII DEL, commonly sent by Backspace */
 #define WSH_SHELL_SYM_TAB       '\t' /**< Tab character */
 #define WSH_SHELL_SYM_CANCEL    0x03 /**< Ctrl + C (cancel / interrupt) */
 #define WSH_SHELL_SYM_EXIT      0x04 /**< Ctrl + D (EOF signal) */
@@ -60,6 +60,8 @@ extern "C" {
 #define WSH_SHELL_ESC_ARROW_LEFT            WSH_SHELL_ESC_SEQ_START_STR "[D"
 #define WSH_SHELL_ESC_ARROW_UP              WSH_SHELL_ESC_SEQ_START_STR "[A"
 #define WSH_SHELL_ESC_ARROW_DOWN            WSH_SHELL_ESC_SEQ_START_STR "[B"
+#define WSH_SHELL_ESC_DELETE_KEY            WSH_SHELL_ESC_SEQ_START_STR "[3~"
+#define WSH_SHELL_ESC_DELETE_CHAR           WSH_SHELL_ESC_SEQ_START_STR "[P" /**< ANSI DCH */
 ///@}
 
 /** @name Style reset and screen clearing */
@@ -260,6 +262,9 @@ void WshShellIO_RefreshConsoleFromInterBuff(WshShellIO_CommandLine_t* pCommandLi
  * @param pCommandLine Pointer to the interaction buffer.
  */
 void WshShellIO_RemoveLeftSymbol(WshShellIO_CommandLine_t* pCommandLine);
+
+/** Delete the character under the cursor without moving it. No-op at end of line. */
+void WshShellIO_RemoveRightSymbol(WshShellIO_CommandLine_t* pCommandLine);
 
 /**
  * @brief Inserts a symbol at the current cursor position in the input buffer.

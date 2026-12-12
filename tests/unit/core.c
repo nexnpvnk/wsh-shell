@@ -149,6 +149,34 @@ static void check_completion(void) {
     assert(!strcmp(line + sizeof(line) - 3, "ti"));
 }
 
+static void check_delete(WshShell_t* shell) {
+    WshShellIO_CommandLine_t* line = &shell->CommandLine;
+    send(shell, "\x1b[3~abc\x1b[3~");
+    assert(line->CursorPos == 3 && line->Len == 3 && !strcmp(line->Buff, "abc"));
+
+    /* A key sequence may arrive in separate UART reads. */
+    send(shell, "\x1b[D\x1b[D\x1b[3");
+    assert(line->CursorPos == 1 && !strcmp(line->Buff, "abc"));
+    send(shell, "~");
+    assert(line->CursorPos == 1 && line->Len == 2 && !strcmp(line->Buff, "ac"));
+    send(shell, "b\x1b[3~");
+    assert(line->CursorPos == 2 && line->Len == 2 && !strcmp(line->Buff, "ab"));
+    send(shell, "\x1b[D\x7f");
+#if WSH_SHELL_DEL_7F_FORWARD
+    assert(line->CursorPos == 1 && !strcmp(line->Buff, "a"));
+#else
+    assert(line->CursorPos == 0 && !strcmp(line->Buff, "b"));
+#endif
+    send(shell, "\x03" "abc\x1b[D\x1b[D\x1b[D\x1b[3~\x1b[3~\x1b[3~");
+    assert(!line->Len && !line->CursorPos && !line->Buff[0]);
+
+    for (size_t i = 0; i < sizeof(line->Buff) - 1; i++)
+        WshShell_InsertChar(shell, 'x');
+    send(shell, "\x1b[D\x1b[3~");
+    assert(line->Len == sizeof(line->Buff) - 2 && line->CursorPos == line->Len && !line->Buff[line->Len]);
+    send(shell, "\x03");
+}
+
 static void check_shell(void) {
     WshShell_t shell;
     assert(WshShell_Init(&shell, "test", "", NULL) == WSH_SHELL_RET_STATE_SUCCESS);
@@ -168,11 +196,14 @@ static void check_shell(void) {
     send(&shell, "\rlogin\rprivate");
     assert(!strcmp(shell.CommandLine.Buff, "*******"));
     WshShellIO_PrintInterBuff(&shell.CommandLine);
-    send(&shell, "\x1b[D\x1b[A\x1b[3~\x03");
+    send(&shell, "\x1b[D\x1b[A\x1b[3~");
+    assert(!strcmp(shell.CommandLine.Buff, "*******") && !strcmp(shell.TmpAuth.Pass, "private"));
+    send(&shell, "\x03");
     assert(!shell.TmpAuth.Pass[0]);
     assert(!shell.CommandLine.Len && !shell.TmpAuth.Login[0]);
     const WshShellUser_t user = {.Login = "reader", .Rights = WSH_SHELL_OPT_ACCESS_READ, .Groups = 1};
     shell.CurrUser            = &user;
+    check_delete(&shell);
     send(&shell, "ruXn\x1b[D\x1b[D\x1b[3~\r\n");
     assert(calls == 1);
     send(&shell, "run");

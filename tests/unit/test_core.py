@@ -23,7 +23,7 @@ def test_core(tmp_path: Path, profile: str) -> None:
             "SESSION": 0,
             "OPTION_FLOAT_ENABLE": 0,
         },
-        "flat": {"SUBCOMMANDS": 0, "PS1_CUSTOM": 0, "PROMPT_WAIT": 0},
+        "flat": {"SUBCOMMANDS": 0, "PS1_CUSTOM": 0, "PROMPT_WAIT": 0, "DEL_7F_FORWARD": 1},
     }
     for key, value in settings[profile].items():
         cfg, count = re.subn(

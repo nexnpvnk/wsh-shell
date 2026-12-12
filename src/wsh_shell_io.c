@@ -85,17 +85,37 @@ void WshShellIO_RefreshConsoleFromInterBuff(WshShellIO_CommandLine_t* pCommandLi
     WshShellIO_PrintInterBuff(pCommandLine);
 }
 
-void WshShellIO_RemoveLeftSymbol(WshShellIO_CommandLine_t* pCommandLine) {
-    WSH_SHELL_ASSERT(pCommandLine);
-    if (!pCommandLine || !pCommandLine->CursorPos || pCommandLine->CursorPos > pCommandLine->Len ||
-        pCommandLine->Len >= sizeof(pCommandLine->Buff))
+static void WshShellIO_RemoveSymbol(WshShellIO_CommandLine_t* line, WshShell_Bool_t backspace) {
+    WSH_SHELL_ASSERT(line);
+    if (!line || line->CursorPos > line->Len || line->Len >= sizeof(line->Buff))
         return;
 
-    WshShell_Char_t* cursor = &pCommandLine->Buff[--pCommandLine->CursorPos];
-    WSH_SHELL_MEMMOVE(cursor, cursor + 1, pCommandLine->Len - pCommandLine->CursorPos);
-    pCommandLine->Len--;
-    WSH_SHELL_PRINT("%c%s%s%s%s", WSH_SHELL_SYM_BACKSPACE, WSH_SHELL_ESC_SAVE_CURSOR,
-                    WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS, cursor, WSH_SHELL_ESC_RESTORE_CURSOR);
+    if (backspace) {
+        if (!line->CursorPos)
+            return;
+        line->CursorPos--;
+    } else if (line->CursorPos == line->Len) {
+        return;
+    }
+
+    /* Shift the suffix including its terminating NUL. */
+    WshShell_Char_t* cursor = line->Buff + line->CursorPos;
+    WSH_SHELL_MEMMOVE(cursor, cursor + 1, line->Len - line->CursorPos);
+    line->Len--;
+    if (backspace) {
+        WSH_SHELL_PRINT("\b" WSH_SHELL_ESC_SAVE_CURSOR WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS
+                        "%s" WSH_SHELL_ESC_RESTORE_CURSOR, cursor);
+    } else {
+        WSH_SHELL_PRINT(WSH_SHELL_ESC_DELETE_CHAR);
+    }
+}
+
+void WshShellIO_RemoveLeftSymbol(WshShellIO_CommandLine_t* pCommandLine) {
+    WshShellIO_RemoveSymbol(pCommandLine, true);
+}
+
+void WshShellIO_RemoveRightSymbol(WshShellIO_CommandLine_t* pCommandLine) {
+    WshShellIO_RemoveSymbol(pCommandLine, false);
 }
 
 void WshShellIO_InsertSymbol(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t ch, WshShell_Bool_t starsOrChars) {

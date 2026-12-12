@@ -18,7 +18,8 @@ Wsh-Shell is a lightweight, portable, and fully static shell interpreter written
 - **Fine-grained Option Access Rights** — every command option (-f, --reset, etc.) has an associated access flag (read, write, execute, admin); the shell enforces these permissions at runtime and reports mismatches
 - **Escape Sequence Handling**:  
     - Parses VT100/ANSI sequences  
-    - Supports arrow keys, delete, backspace, sound alerts, etc.  
+    - **Del** (`ESC [ 3 ~`) removes the character under the cursor. At the end of the line it does nothing. The terminal must support ANSI DCH (`ESC [ P`) to display the change.
+    - **Backspace** (`0x08` or `0x7F`) removes the character on the left. If your terminal sends `0x08` for Backspace and `0x7F` for Del, set `WSH_SHELL_DEL_7F_FORWARD` to `1` in `wsh_shell_cfg.h`.
     - Handles key combinations (Ctrl+C, Ctrl+D, etc.)  
 - **Command History**:  
     - Implemented as a circular buffer  
@@ -60,18 +61,18 @@ The table uses Cortex-M7, `-O1`, and arm-none-eabi-gcc 15.3.1. For a Cortex-M0 s
 
 | Config | FLASH, KB | ΔFLASH, KB | RAM, KB | sizeof(WshShell_t), B |
 | ------ | --------- | ---------- | ------- | --------------------- |
-| All features disabled | 5.21387 | — | 0.00000 | 352 |
-| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 6.36230 | +1.14844 | 0.00000 | 352 |
-| +WSH_SHELL_INTERACTIVE_MODE | 6.45020 | +0.08789 | 0.00000 | 352 |
-| +WSH_SHELL_HISTORY | 7.44238 | +0.99219 | 0.00000 | 352 |
-| +WSH_SHELL_AUTOCOMPLETE | 8.79980 | +1.35742 | 0.00000 | 352 |
-| +WSH_SHELL_PS1_CUSTOM | 8.80371 | +0.00391 | 0.00000 | 352 |
-| +WSH_SHELL_PROMPT_WAIT | 9.02441 | +0.22070 | 0.00000 | 352 |
-| +WSH_SHELL_DEF_COMMAND | 11.32129 | +2.29688 | 0.00000 | 352 |
-| +WSH_SHELL_SESSION | 12.40723 | +1.08594 | 0.00000 | 352 |
-| +WSH_SHELL_PRINT_OPT_HELP | 12.69238 | +0.28516 | 0.00000 | 352 |
-| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 13.14941 | +0.45703 | 0.00000 | 352 |
-| +WSH_SHELL_SUBCOMMANDS | 17.20215 | +4.05273 | 0.00000 | 352 |
+| All features disabled | 5.23730 | — | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 6.38574 | +1.14844 | 0.00000 | 352 |
+| +WSH_SHELL_INTERACTIVE_MODE | 6.47363 | +0.08789 | 0.00000 | 352 |
+| +WSH_SHELL_HISTORY | 7.46582 | +0.99219 | 0.00000 | 352 |
+| +WSH_SHELL_AUTOCOMPLETE | 8.82324 | +1.35742 | 0.00000 | 352 |
+| +WSH_SHELL_PS1_CUSTOM | 8.82715 | +0.00391 | 0.00000 | 352 |
+| +WSH_SHELL_PROMPT_WAIT | 9.04785 | +0.22070 | 0.00000 | 352 |
+| +WSH_SHELL_DEF_COMMAND | 11.34473 | +2.29688 | 0.00000 | 352 |
+| +WSH_SHELL_SESSION | 12.43066 | +1.08594 | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_OPT_HELP | 12.71582 | +0.28516 | 0.00000 | 352 |
+| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 13.17285 | +0.45703 | 0.00000 | 352 |
+| +WSH_SHELL_SUBCOMMANDS | 17.22559 | +4.05273 | 0.00000 | 352 |
 
 The table counts live sections from the shell object files in units of 1024 bytes. Initialized data occupies both flash and RAM. The linker discards unused functions, including the generic option getter if no command calls it.
 

@@ -63,16 +63,14 @@ static void WshShellEsc_ArrowLeft(WshShellHistoryIO_t* pHistIO, WshShellIO_Comma
 }
 
 static void WshShellEsc_Delete(WshShellHistoryIO_t* pHistIO, WshShellIO_CommandLine_t* line) {
-    if (line->CursorPos < line->Len) {
-        WshShellEsc_ArrowRight(pHistIO, line);
-        WshShellIO_RemoveLeftSymbol(line);
-    }
+    (void)pHistIO;
+    WshShellIO_RemoveRightSymbol(line);
 }
 
 static const WshShellEsc_Action_t WshShellEsc_SeqHandlers[] = {
     {WSH_SHELL_ESC_ARROW_UP, WshShellEsc_ArrowUp},           {WSH_SHELL_ESC_ARROW_DOWN, WshShellEsc_ArrowDown},
     {WSH_SHELL_ESC_ARROW_LEFT, WshShellEsc_ArrowLeft},       {WSH_SHELL_ESC_ARROW_RIGHT, WshShellEsc_ArrowRight},
-    {WSH_SHELL_ESC_SEQ_START_STR "[3~", WshShellEsc_Delete},
+    {WSH_SHELL_ESC_DELETE_KEY, WshShellEsc_Delete},
 };
 
 void WshShellEsc_Handler(WshShellHistoryIO_t* pHistIO, WshShellIO_CommandLine_t* pCommandLine,

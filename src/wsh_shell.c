@@ -441,8 +441,12 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
                 WshShell_DeAuth(pShell, "^D");
             break;
 
-        case WSH_SHELL_SYM_BACKSPACE:
         case WSH_SHELL_SYM_DELETE:
+#if defined(WSH_SHELL_DEL_7F_FORWARD) && WSH_SHELL_DEL_7F_FORWARD
+            WshShellIO_RemoveRightSymbol(&pShell->CommandLine);
+            break;
+#endif
+        case WSH_SHELL_SYM_BACKSPACE:
             WshShellIO_RemoveLeftSymbol(&pShell->CommandLine);
             if (!pShell->CurrUser && !WSH_SHELL_TMP_LOGIN_IS_EMPTY(pShell) &&
                 pShell->CommandLine.Len < sizeof(pShell->TmpAuth.Pass))

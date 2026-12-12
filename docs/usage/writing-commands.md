@@ -277,7 +277,7 @@ Both keys are handled by the shell core; your callback does not need to check fo
 ### Limitations
 
 - Only one interactive command can be active at a time.
-- Escape sequences (arrow keys, history navigation) are **not** available inside interactive mode.
+- The line editor handles arrow keys, Backspace and Del before the interactive callback receives the line.
 - Double-quoted strings in the interactive buffer are not re-tokenised — the raw line is delivered as-is.
 
 ---
