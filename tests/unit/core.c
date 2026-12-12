@@ -8,6 +8,32 @@
 static WshShellHistory_t storage;
 static unsigned reads, writes, calls;
 
+static void check_user_fields(void) {
+    WshShellUser_Table_t table = {0};
+    WshShellUser_t user        = {.Login = "admin", .Salt = "s", .Hash = "12345678"};
+    assert(WshShellUser_Attach(&table, &user, 1, NULL) == WSH_SHELL_RET_STATE_SUCCESS);
+    WshShellUser_DeAttach(&table);
+
+    char login[WSH_SHELL_LOGIN_LEN + 1];
+    char hash[WSH_SHELL_SALT_PASS_HASH_LEN + 1];
+    char salt[WSH_SHELL_SALT_LEN + 1];
+    memset(login, 'u', sizeof(login));
+    memset(hash, 'a', sizeof(hash));
+    memset(salt, 's', sizeof(salt));
+
+    /* Each field must contain a terminator within its own limit. */
+    user.Login = login;
+    assert(WshShellUser_Attach(&table, &user, 1, NULL) == WSH_SHELL_RET_STATE_ERR_PARAM);
+    login[WSH_SHELL_LOGIN_LEN] = '\0';
+    user.Hash                  = hash;
+    assert(WshShellUser_Attach(&table, &user, 1, NULL) == WSH_SHELL_RET_STATE_ERR_PARAM);
+    hash[WSH_SHELL_SALT_PASS_HASH_LEN] = '\0';
+    user.Salt                          = salt;
+    assert(WshShellUser_Attach(&table, &user, 1, NULL) == WSH_SHELL_RET_STATE_ERR_PARAM);
+    salt[WSH_SHELL_SALT_LEN] = '\0';
+    assert(WshShellUser_Attach(&table, &user, 1, NULL) == WSH_SHELL_RET_STATE_SUCCESS);
+}
+
 static WshShellHistory_t history_read(void) {
     reads++;
     return storage;
@@ -190,6 +216,7 @@ static void check_shell(void) {
 }
 
 int main(void) {
+    check_user_fields();
     check_history();
     check_values();
     check_completion();

@@ -25,6 +25,16 @@ static void WshShellUser_DefHashFunc(const WshShell_Char_t* pcSalt, const WshShe
     WshShellMisc_Erase(saltPass, sizeof(saltPass));
 }
 
+/* The configured maximum is a character count. A static table entry may
+ * point to a much shorter literal, so stop at its first NUL. */
+static WshShell_Bool_t WshShellUser_FieldFits(const WshShell_Char_t* field, WshShell_Size_t maxLen) {
+    for (WshShell_Size_t i = 0; i <= maxLen; i++) {
+        if (!field[i])
+            return true;
+    }
+    return false;
+}
+
 WSH_SHELL_RET_STATE_t WshShellUser_Attach(WshShellUser_Table_t* pShellUsers, const WshShellUser_t* pcUserTable,
                                           WshShell_Size_t userNum, WshShellUser_HashFunc_t extHashFunc) {
     WSH_SHELL_ASSERT(pShellUsers && pcUserTable && userNum > 0);
@@ -39,9 +49,9 @@ WSH_SHELL_RET_STATE_t WshShellUser_Attach(WshShellUser_Table_t* pShellUsers, con
     for (WshShell_Size_t i = 0; i < userNum; i++) {
         const WshShellUser_t* user = &pcUserTable[i];
         if (!user->Login || !*user->Login || !user->Salt || !user->Hash || !*user->Hash ||
-            WSH_SHELL_STRNLEN(user->Login, WSH_SHELL_LOGIN_LEN + 1) > WSH_SHELL_LOGIN_LEN ||
-            WSH_SHELL_STRNLEN(user->Hash, WSH_SHELL_SALT_PASS_HASH_LEN + 1) > WSH_SHELL_SALT_PASS_HASH_LEN ||
-            (!extHashFunc && WSH_SHELL_STRNLEN(user->Salt, WSH_SHELL_SALT_LEN + 1) > WSH_SHELL_SALT_LEN))
+            !WshShellUser_FieldFits(user->Login, WSH_SHELL_LOGIN_LEN) ||
+            !WshShellUser_FieldFits(user->Hash, WSH_SHELL_SALT_PASS_HASH_LEN) ||
+            (!extHashFunc && !WshShellUser_FieldFits(user->Salt, WSH_SHELL_SALT_LEN)))
             return WSH_SHELL_RET_STATE_ERR_PARAM;
     }
 
