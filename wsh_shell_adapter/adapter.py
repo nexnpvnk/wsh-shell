@@ -2,13 +2,13 @@ import json
 import re
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Union
 
 import toml
 
-from .exceptions import CommandError, SyncError, WshShellAdapterError
+from .exceptions import CommandError, SyncError, TransportError, WshShellAdapterError
 from .transport import BaseTransport, SerialDiscoveryConfig, SerialTransport
 
 ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
@@ -23,7 +23,11 @@ ANSI_LEGACY_RE = re.compile(r"\x1B[0-9]")
 # past the prompt's own `>`.
 DEFAULT_PROMPT_REGEX = r"^(?:[^\r\n>]+@[^\r\n>]+\s*>|wsh-shell>)"
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().with_name("config.toml")
-DEFAULT_SYNC_PROBE_COMMAND = "ping_command_and_response"
+DEFAULT_SYNC_PROBE = ("wsh --ping", "pong")
+SHELL_ERROR_RE = re.compile(
+    r'^\s*(?:\[ERR\s*\]|\[WARN\]\s+(?:Unknown (?:option|subcommand):|Command ".*" not found!))',
+    re.MULTILINE,
+)
 
 STATE_DISCONNECTED = "disconnected"
 STATE_CONNECTED = "connected"
@@ -72,7 +76,7 @@ class AdapterConfig:
     vid: Optional[int] = None
     pid: Optional[int] = None
     login: Optional[str] = None
-    password: Optional[str] = None
+    password: Optional[str] = field(default=None, repr=False)
     newline: str = "\r"
     sync_timeout_s: float = 6.0
     command_timeout_s: float = 3.0
@@ -252,12 +256,14 @@ class WshShellAdapter:
         buffer = bytearray()
         last_clean_text = ""
         last_enter_ts = 0.0
+        awaiting_auth = False
 
         while time.monotonic() < deadline:
             chunk = self.transport.read(self.config.read_chunk_size)
             if chunk:
                 buffer.extend(chunk)
-                self._log("rx", chunk)
+                if not awaiting_auth:
+                    self._log("rx", chunk)
 
             clean_text = self._clean_bytes(buffer)
             if clean_text:
@@ -280,7 +286,8 @@ class WshShellAdapter:
             if "Password:" in clean_text:
                 if not self.config.password:
                     raise SyncError("Password prompt detected, but password is not configured.")
-                self._write_line(self.config.password)
+                awaiting_auth = True
+                self._write_line(self.config.password, sensitive=True)
                 buffer.clear()
                 continue
 
@@ -300,6 +307,8 @@ class WshShellAdapter:
 
             time.sleep(self.config.sync_poll_sleep_s)
 
+        if awaiting_auth:
+            raise SyncError("Sync timeout after password submission.")
         tail_source = last_clean_text or self._clean_bytes(buffer)
         raise SyncError(f"Sync timeout. Last shell text: {self._tail(tail_source, 200)}")
 
@@ -330,27 +339,30 @@ class WshShellAdapter:
                 output_text = self._extract_command_output(clean_text, req.body)
                 parsed = self._parse_to_dict(output_text) if req.parse_to_dict else None
 
-                if req.force_post_sync:
-                    self.sync()
-                else:
-                    self._set_state(STATE_SYNCED, "command completed")
-
-                return CommandResult(
-                    ok=True,
-                    command=req.body,
-                    text=output_text,
-                    data=parsed,
-                    attempts=attempt,
-                    duration_ms=int((time.monotonic() - start) * 1000),
-                    port=self.port_name or self.transport.name,
-                    state=self.state,
-                )
             except WshShellAdapterError as exc:
                 last_error = exc
                 self._set_state(STATE_CONNECTED, f"attempt {attempt} failed: {exc}")
                 if attempt <= retries:
                     self._recover()
                     continue
+                break
+
+            # A response was received. Failure to resync must never replay the command.
+            if req.force_post_sync:
+                self.sync()
+            else:
+                self._set_state(STATE_SYNCED, "command completed")
+
+            return CommandResult(
+                ok=SHELL_ERROR_RE.search(output_text) is None,
+                command=req.body,
+                text=output_text,
+                data=parsed,
+                attempts=attempt,
+                duration_ms=int((time.monotonic() - start) * 1000),
+                port=self.port_name or self.transport.name,
+                state=self.state,
+            )
 
         raise CommandError(f"Command failed after {attempt} attempt(s): {last_error}")
 
@@ -384,6 +396,10 @@ class WshShellAdapter:
             if chunk:
                 buffer.extend(chunk)
                 self._log("rx", chunk)
+                # The default prompt always ends in '>'. Skip rescanning large
+                # multi-chunk responses until a prompt can have completed.
+                if self.config.prompt_regex == DEFAULT_PROMPT_REGEX and b">" not in chunk:
+                    continue
                 clean_text = self._clean_bytes(buffer)
                 if self._is_prompt_visible(clean_text):
                     return bytes(buffer), clean_text
@@ -400,13 +416,18 @@ class WshShellAdapter:
                 return
             self._log("drain", chunk)
 
-    def _write_line(self, text: str) -> None:
+    def _write_line(self, text: str, *, sensitive: bool = False) -> None:
         payload = (text + self.config.newline).encode("utf-8")
-        self._write_raw(payload)
+        self._write_raw(payload, sensitive=sensitive)
 
-    def _write_raw(self, payload: bytes) -> None:
-        self._log("tx", payload)
-        self.transport.write(payload)
+    def _write_raw(self, payload: bytes, *, sensitive: bool = False) -> None:
+        self._log("tx", "<redacted>" if sensitive else payload)
+        offset = 0
+        while offset < len(payload):
+            written = self.transport.write(payload[offset:])
+            if not written or written < 0 or written > len(payload) - offset:
+                raise TransportError("Transport failed to write the complete payload.")
+            offset += written
 
     def _run_probe_command(self, command: str, timeout_s: float) -> str:
         self._drain_input(self.config.pre_command_drain_s)
@@ -416,16 +437,7 @@ class WshShellAdapter:
         return self._extract_command_output(clean_text, command)
 
     def _verify_sync_probe(self, timeout_s: float) -> None:
-        ping_probe = self.config.ping_command_and_response
-        if ping_probe is None:
-            output_text = self._run_probe_command(DEFAULT_SYNC_PROBE_COMMAND, timeout_s=timeout_s)
-            if not output_text.strip():
-                raise SyncError(
-                    "Sync probe returned empty output. " f"Command: `{DEFAULT_SYNC_PROBE_COMMAND}`."
-                )
-            return
-
-        command, expected_response = ping_probe
+        command, expected_response = self.config.ping_command_and_response or DEFAULT_SYNC_PROBE
         output_text = self._run_probe_command(command, timeout_s=timeout_s)
         normalized_output = output_text.strip()
         normalized_expected = expected_response.strip()
@@ -450,11 +462,13 @@ class WshShellAdapter:
         # get a chance to notice it. Take the last match — if the prompt
         # printed more than once (e.g. after a `-h` help dump), that's the
         # one that actually terminates this read.
-        matches = list(self._prompt_re.finditer(clean_text))
-        return matches[-1] if matches else None
+        last = None
+        for match in self._prompt_re.finditer(clean_text):
+            last = match
+        return last
 
     def _is_prompt_visible(self, clean_text: str) -> bool:
-        return self._last_prompt_match(clean_text) is not None
+        return self._prompt_re.search(clean_text) is not None
 
     def _extract_command_output(self, clean_text: str, command: str) -> str:
         text = clean_text.replace("\r", "")
@@ -493,7 +507,7 @@ class WshShellAdapter:
         return parsed or None
 
     def _clean_bytes(self, data: Union[bytes, bytearray]) -> str:
-        text = bytes(data).decode("utf-8", errors="ignore")
+        text = data.decode("utf-8", errors="ignore")
         text = ANSI_RE.sub("", text)
         text = ANSI_LEGACY_RE.sub("", text)
         text = text.replace("\x07", "")  # BEL

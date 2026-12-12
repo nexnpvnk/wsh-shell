@@ -14,6 +14,9 @@ from wsh_shell_adapter import (
     AdapterConfig,
     BaseTransport,
     CommandError,
+    CommandRequest,
+    SyncError,
+    TransportError,
     WshShellAdapter,
 )
 
@@ -190,7 +193,8 @@ def _build_assert_probe(repo_root: Path, tmp_path: Path) -> Path:
     }
     """.lstrip()
     source = tmp_path / "assert_probe.c"
-    binary = tmp_path / "assert_probe"
+    binary = tmp_path / ("assert_probe.exe" if os.name == "nt" else "assert_probe")
+    (tmp_path / "wsh_shell_cfg.h").write_bytes((repo_root / "src" / "wsh_shell_cfg_def.h").read_bytes())
     source.write_text(assert_probe_source, encoding="utf-8")
 
     cc = shlex.split(os.environ.get("CC", "gcc"))
@@ -201,8 +205,7 @@ def _build_assert_probe(repo_root: Path, tmp_path: Path) -> Path:
         "-g",
         "-DDEBUG",
         "-DWSH_SHELL_ASSERT_ENABLE",
-        "-include",
-        str(repo_root / "src" / "wsh_shell_cfg_def.h"),
+        f"-I{tmp_path}",
         f"-I{repo_root / 'src'}",
         f"-I{repo_root / 'example'}",
         str(source),
@@ -313,3 +316,44 @@ def test_assert_macro_exits_nonzero(tmp_path: Path) -> None:
     assert result.returncode != 0, output or "assert probe exited successfully"
     assert "assert" in output.lower()
     assert "fail" in output.lower()
+
+
+def test_short_writes_and_password_redaction(capsys: pytest.CaptureFixture[str]) -> None:
+    class ShortWriter(FakeShellTransport):
+        def write(self, data: bytes) -> int:
+            return super().write(data[:2])
+
+    cfg = AdapterConfig(login="root", password="1234", debug=True)
+    adapter = WshShellAdapter(config=cfg, transport=ShortWriter())
+    adapter.sync()
+    assert b"pong" in adapter.last_raw_response
+    assert adapter.execute("wsh").ok
+    assert "1234" not in repr(cfg) + capsys.readouterr().err
+
+
+def test_write_without_progress_raises() -> None:
+    class Stalled(FakeShellTransport):
+        def write(self, data: bytes) -> int:
+            return 0
+
+    with pytest.raises(TransportError):
+        WshShellAdapter(transport=Stalled()).sync()
+
+
+def test_post_sync_failure_does_not_repeat_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _synced_adapter()
+    writes = []
+    original = adapter.transport.write
+
+    def capture(data: bytes) -> int:
+        writes.append(data)
+        return original(data)
+
+    def fail() -> None:
+        raise SyncError("post-sync failed")
+
+    monkeypatch.setattr(adapter.transport, "write", capture)
+    monkeypatch.setattr(adapter, "sync", fail)
+    with pytest.raises(SyncError):
+        adapter.execute(CommandRequest("wsh", retries=1, force_post_sync=True))
+    assert writes == [b"wsh\r"]

@@ -110,8 +110,8 @@ password = "cfg-pass"
 retries = 7
 
 [local_shell]
-binary = "{binary}"
-cwd = "{tmp_path}"
+binary = '{binary}'
+cwd = '{tmp_path}'
 """,
         encoding="utf-8",
     )

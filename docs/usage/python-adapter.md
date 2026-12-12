@@ -90,9 +90,9 @@ cwd = "."
 If `ping_command_and_response` is set, `sync()` sends the command after prompt detection and
 expects the configured response as the full cleaned output or as one full output line before marking
 the adapter as synced.
-If `ping_command_and_response` is missing or `[]`, `sync()` sends a fixed probe command and treats
-any non-empty command output as proof that the shell is alive.
-`auto_recover` controls whether the adapter tries soft/hard recovery after command failures.
+If `ping_command_and_response` is missing or `[]`, `sync()` sends `wsh --ping` and expects a line containing `pong`. Configure an explicit pair for firmware that disables the default command.
+
+`CommandResult.ok` is false for shell error tags and unknown command, subcommand or option diagnostics. The result retains the output text. A failure during `force_post_sync` propagates without replaying the completed command. Set `retries=0` for commands that must never be repeated after a timeout.
 
 `prompt_regex` is deliberately **not** anchored to the end of the buffer. A device that streams
 async log lines over the same UART (e.g. `log -l trace`) appends them right after the prompt, since

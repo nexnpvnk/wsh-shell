@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import hashlib
+from getpass import getpass
 
 # source .venv/bin/activate
 # python3 gen-pass.py --salt 1q2w3e4r5t6y7u8i --password 1234
@@ -28,14 +29,14 @@ def make_jenkins(data: bytes) -> str:
 def main():
     parser = argparse.ArgumentParser(description="Generate hash(salt+password) ")
     parser.add_argument("--salt", required=True, help="Salt string")
-    parser.add_argument("--password", required=True, help="Password string")
+    parser.add_argument("--password", help="Password string (prompts if omitted)")
     args = parser.parse_args()
 
-    data = (args.salt + args.password).encode("utf-8")
+    password = args.password if args.password is not None else getpass()
+    data = (args.salt + password).encode("utf-8")
     h1 = make_sha256(data)
     h2 = make_jenkins(data)
 
-    print(f"salt|pass: {data}")
     print(f'sha256 hash(salt|pass): "{h1}"')
     print(f'jenkins hash(salt|pass): "{h2}"')
 
