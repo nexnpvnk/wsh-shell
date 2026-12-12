@@ -46,7 +46,7 @@ typedef struct {
  *
  * Matches current buffer against known ANSI sequences and triggers appropriate handler.
  *
- * @param pHistIO Pointer to shell history interface
+ * @param pHistIO History I/O, or NULL to consume the sequence without editing.
  * @param pCommandLine Pointer to input interaction buffer
  * @param pEscStorage Pointer to escape sequence buffer
  * @param symbol Incoming character to append

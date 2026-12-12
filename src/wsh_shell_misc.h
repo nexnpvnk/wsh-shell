@@ -20,6 +20,21 @@
 extern "C" {
 #endif
 
+/** Erase sensitive data through volatile stores, including in optimized builds. */
+static inline void WshShellMisc_Erase(void* data, WshShell_Size_t len) {
+    volatile WshShell_U8_t* bytes = (volatile WshShell_U8_t*)data;
+    while (len--)
+        *bytes++ = 0;
+}
+
+/** Write exactly eight lowercase hex digits without a terminator. */
+static inline void WshShellMisc_Hex32(WshShell_Char_t* out, WshShell_U32_t value) {
+    for (unsigned i = 8; i > 0; i--) {
+        out[i - 1] = "0123456789abcdef"[value & 15];
+        value >>= 4;
+    }
+}
+
 /**
  * @brief Calculate Jenkins one-at-a-time hash.
  *

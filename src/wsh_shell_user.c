@@ -15,14 +15,14 @@ static void WshShellUser_DefHashFunc(const WshShell_Char_t* pcSalt, const WshShe
     WSH_SHELL_MEMCPY(saltPass + saltLen, pcPass, passLen);
     saltPass[saltLen + passLen] = '\0';
 
-    WshShell_Size_t hash = WshShellMisc_CalcJenkinsHash((const WshShell_U8_t*)saltPass, saltLen + passLen);
+    WshShell_U32_t hash = WshShellMisc_CalcJenkinsHash((const WshShell_U8_t*)saltPass, saltLen + passLen);
 
-    WSH_SHELL_SNPRINTF(pHash, WSH_SHELL_SALT_PASS_HASH_LEN + 1, "%08x", (unsigned int)hash);
-
-    // Secure erase sensitive data from stack (prevent compiler optimization)
-    for (volatile WshShell_Size_t i = 0; i < sizeof(saltPass); i++) {
-        saltPass[i] = 0;
+    if (WSH_SHELL_SALT_PASS_HASH_LEN >= 8) {
+        WshShellMisc_Hex32(pHash, hash);
+        pHash[8] = '\0';
     }
+
+    WshShellMisc_Erase(saltPass, sizeof(saltPass));
 }
 
 WSH_SHELL_RET_STATE_t WshShellUser_Attach(WshShellUser_Table_t* pShellUsers, const WshShellUser_t* pcUserTable,
@@ -33,6 +33,17 @@ WSH_SHELL_RET_STATE_t WshShellUser_Attach(WshShellUser_Table_t* pShellUsers, con
 
     if (pShellUsers->List != NULL)
         return WSH_SHELL_RET_STATE_ERR_BUSY;  // Already inited
+
+    if (!extHashFunc && WSH_SHELL_SALT_PASS_HASH_LEN < 8)
+        return WSH_SHELL_RET_STATE_ERR_PARAM;
+    for (WshShell_Size_t i = 0; i < userNum; i++) {
+        const WshShellUser_t* user = &pcUserTable[i];
+        if (!user->Login || !*user->Login || !user->Salt || !user->Hash || !*user->Hash ||
+            WSH_SHELL_STRNLEN(user->Login, WSH_SHELL_LOGIN_LEN + 1) > WSH_SHELL_LOGIN_LEN ||
+            WSH_SHELL_STRNLEN(user->Hash, WSH_SHELL_SALT_PASS_HASH_LEN + 1) > WSH_SHELL_SALT_PASS_HASH_LEN ||
+            (!extHashFunc && WSH_SHELL_STRNLEN(user->Salt, WSH_SHELL_SALT_LEN + 1) > WSH_SHELL_SALT_LEN))
+            return WSH_SHELL_RET_STATE_ERR_PARAM;
+    }
 
     pShellUsers->List = pcUserTable;
     pShellUsers->Num  = userNum;
@@ -112,21 +123,15 @@ WshShell_Bool_t WshShellUser_CheckCredentials(WshShellUser_Table_t* pShellUsers,
     WshShell_Size_t intHashLen = WSH_SHELL_STRNLEN(pcUser->Hash, WSH_SHELL_SALT_PASS_HASH_LEN + 1);
     WshShell_Size_t locHashLen = WSH_SHELL_STRNLEN(locSaltPassHash, WSH_SHELL_SALT_PASS_HASH_LEN + 1);
 
-    if (intHashLen != locHashLen)
-        return false;
+    volatile WshShell_Size_t hashMatch = 1;
+    if (intHashLen > 0 && intHashLen <= WSH_SHELL_SALT_PASS_HASH_LEN && intHashLen == locHashLen) {
+        hashMatch = 0;
+        for (WshShell_Size_t i = 0; i < intHashLen; i++)
+            hashMatch |= (locSaltPassHash[i] ^ pcUser->Hash[i]);
+    }
 
-    volatile WshShell_Size_t hashMatch = 0;
-    for (WshShell_Size_t i = 0; i < intHashLen; i++)
-        hashMatch |= (locSaltPassHash[i] ^ pcUser->Hash[i]);
-    hashMatch |= (locSaltPassHash[intHashLen] ^ pcUser->Hash[intHashLen]);
-
-    /**
-     * Mem zeroing
-     */
-    for (volatile WshShell_Size_t i = 0; i < WSH_SHELL_SALT_PASS_HASH_LEN + 1; i++)
-        locSaltPassHash[i] = '\0';
-
-    return (hashMatch == 0);
+    WshShellMisc_Erase(locSaltPassHash, sizeof(locSaltPassHash));
+    return hashMatch == 0;
 }
 
 const WshShellUser_t* WshShellUser_FindByCredentials(WshShellUser_Table_t* pShellUsers, const WshShell_Char_t* pcLogin,

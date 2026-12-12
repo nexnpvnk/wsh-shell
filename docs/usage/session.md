@@ -33,9 +33,9 @@ typedef struct {
 } WshShellSession_t;
 ```
 
-The budget is a plain reboot counter, so **no RTC or wall clock is required**.
-Every restore spends one reboot; when the budget reaches zero the descriptor stops
-validating and the shell asks for a password again.
+`wsh --keep N` accepts decimal digits in the range 0 to 4294967295. Each successful restore spends one reboot. The shell reads the descriptor back after writing it. A storage callback must make changes visible to the next read. If verification fails, the shell refuses to restore the login.
+
+**Clear persisted sessions before changing the user table.** The descriptor stores an array index. Reordering or replacing users can assign an existing index to another account.
 
 The hash covers every field after itself, so a descriptor that was never written —
 uninitialised RAM after a cold boot, a torn write — fails validation and is

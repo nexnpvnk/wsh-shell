@@ -59,7 +59,7 @@ WshShell_Char_t* WshShellStr_TrimString(WshShell_Char_t* pString, WshShell_Size_
  * @param[in, out] pStr Pointer to the null-terminated string to be parsed. Will be modified in-place.
  * @param[out] pArgNum Pointer to a counter that will be set to the number of parsed tokens.
  * @param[out] pArgBuff Array of string pointers (tokens). Must be large enough to hold all tokens.
- * @param[in] maxArgNum Maximum number of tokens that can be stored in `pArgBuff`. Excess tokens are discarded.
+ * @param[in] maxArgNum Maximum number of tokens that can be stored in `pArgBuff`. On excess tokens, *pArgNum is set to zero.
  */
 void WshShellStr_ParseToArgcArgv(WshShell_Char_t* pStr, WshShell_Size_t* pArgNum, const WshShell_Char_t* pArgBuff[],
                                  WshShell_Size_t maxArgNum);
@@ -80,7 +80,7 @@ void WshShellStr_IncrInterCnt(WshShell_Size_t* pInterCnt, WshShell_Size_t buffSi
 void WshShellStr_DecrInterCnt(WshShell_Size_t* pInterCnt);
 
 /**
- * @brief Converts access permission bits to a human-readable string like "rwx".
+ * @brief Converts access permission bits to a human-readable string like "rwx-".
  *
  * This function translates access bit flags into a POSIX-style permission string.
  * The result is written into the provided buffer.
@@ -89,12 +89,12 @@ void WshShellStr_DecrInterCnt(WshShell_Size_t* pInterCnt);
  * - `'r'` if `WSH_SHELL_OPT_ACCESS_READ` is set, otherwise `'-'`
  * - `'w'` if `WSH_SHELL_OPT_ACCESS_WRITE` is set, otherwise `'-'`
  * - `'x'` if `WSH_SHELL_OPT_ACCESS_EXECUTE` is set, otherwise `'-'`
- * - `'A'` if `access == WSH_SHELL_OPT_ACCESS_ANY` (optional fourth character)
+ * - `'A'` if `access & WSH_SHELL_OPT_ACCESS_ADMIN` (optional fourth character)
  * 
  * Examples:
- * - `0x00`      → `"---"`
- * - `0x03`      → `"rw-"`
- * - `0x07`      → `"rwx"`
+ * - `0x00`      → `"----"`
+ * - `0x03`      → `"rw--"`
+ * - `0x07`      → `"rwx-"`
  * - `0xFFFFFFFF`→ `"rwxA"`
  *
  * @param[in]  access  Bitmask of access flags (e.g. WSH_SHELL_OPT_ACCESS_READ).

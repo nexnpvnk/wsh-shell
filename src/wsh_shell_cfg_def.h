@@ -56,7 +56,7 @@
 #define WSH_SHELL_AUTOCOMPLETE                1
 #define WSH_SHELL_AUTOCOMPLETE_PAD_LEN        32
 #define WSH_SHELL_AUTOCOMPLETE_PAD_SYM        '.'
-#define WSH_SHELL_AUTOCOMPLETE_MAX_CANDIDATES 32
+#define WSH_SHELL_AUTOCOMPLETE_MAX_CANDIDATES 32 /* display limit, one pointer per candidate */
 
 /* 
  * ─────────────────────────────────────────────
@@ -105,6 +105,11 @@
  * Enum option type (closed-set string values with autocomplete)
  * ─────────────────────────────────────────────
  */
+/* Disable strtof on targets that do not accept floating-point options. */
+#ifndef WSH_SHELL_OPTION_FLOAT_ENABLE
+#define WSH_SHELL_OPTION_FLOAT_ENABLE 1
+#endif
+
 #define WSH_SHELL_ENUM_VALUE_MAX_LEN 16 /* max length of a single enum value string */
 
 /*
@@ -209,6 +214,10 @@ typedef enum { WSH_SHELL_CMD_GROUP_LIST } WSH_SHELL_CMD_GROUP_t;
 #define WSH_SHELL_MEMCPY(pD, pS, sz) memcpy((pD), (pS), (sz))
 #endif
 
+#ifndef WSH_SHELL_MEMMOVE
+#define WSH_SHELL_MEMMOVE(pD, pS, sz) memmove((pD), (pS), (sz))
+#endif
+
 #ifndef WSH_SHELL_MEMCMP
 #define WSH_SHELL_MEMCMP(pD, pS, sz) memcmp((pD), (pS), (sz))
 #endif
@@ -226,7 +235,13 @@ typedef enum { WSH_SHELL_CMD_GROUP_LIST } WSH_SHELL_CMD_GROUP_t;
 #endif
 
 #ifndef WSH_SHELL_STRNLEN
-#define WSH_SHELL_STRNLEN(pS, len) strnlen((pS), (len))
+static inline size_t WshShell_Strnlen(const char* str, size_t limit) {
+    size_t i = 0;
+    while (i < limit && str[i])
+        i++;
+    return i;
+}
+#define WSH_SHELL_STRNLEN(pS, len) WshShell_Strnlen((pS), (len))
 #endif
 
 #ifndef WSH_SHELL_STRCMP

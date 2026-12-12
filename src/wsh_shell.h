@@ -95,8 +95,8 @@ typedef struct {
  * @brief Temporary authentication context for login input handling.
  */
 typedef struct {
-    WshShell_Char_t Login[WSH_SHELL_LOGIN_LEN]; /**< Input buffer for username. */
-    WshShell_Char_t Pass[WSH_SHELL_PASS_LEN];   /**< Input buffer for password. */
+    WshShell_Char_t Login[WSH_SHELL_LOGIN_LEN + 1]; /**< Input buffer for username. */
+    WshShell_Char_t Pass[WSH_SHELL_PASS_LEN + 1];   /**< Input buffer for password. */
 } WshShellAuthCtx_t;
 
 /**
@@ -108,9 +108,10 @@ typedef struct {
     WshShell_Char_t PS1[WSH_SHELL_PS1_MAX_LEN];         /**< Cached PS1 string. */
     WshShell_Char_t PrevSym;                            /**< Previous symbol inserted in. */
 
+    WshShell_Bool_t InputOverflow;        /**< Discard the rest of an overlong input line. */
+    WshShellAuthCtx_t TmpAuth;            /**< Temporary auth input storage. */
     WshShellIO_CommandLine_t CommandLine; /**< Terminal input/output interface. */
     const WshShellUser_t* CurrUser;       /**< Currently authenticated user. */
-    WshShellAuthCtx_t TmpAuth;            /**< Temporary auth input storage. */
     WshShellEsc_Storage_t EscStorage;     /**< Escape sequence state storage. */
 
     WshShellUser_Table_t Users;   /**< Table of available users. */

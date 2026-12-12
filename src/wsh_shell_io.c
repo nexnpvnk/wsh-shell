@@ -1,6 +1,14 @@
 #include "wsh_shell_io.h"
 #include "wsh_shell_str.h"
 
+#ifndef WSH_SHELL_MEMMOVE
+#define WSH_SHELL_MEMMOVE memmove
+#endif
+
+#if WSH_SHELL_INTR_BUFF_LEN < 2
+#error WSH_SHELL_INTR_BUFF_LEN must hold a character and a terminator
+#endif
+
 #ifdef WSH_SHELL_VPRINT_TAGGED
 void WshShellIO_PrintTagged(WSH_SHELL_PRINT_t level, const char* format, ...) {
     const char* tag;
@@ -43,12 +51,16 @@ void WshShellIO_ClearInterBuff(WshShellIO_CommandLine_t* pCommandLine) {
 
 void WshShellIO_WriteToInterBuff(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t symbol) {
     WSH_SHELL_ASSERT(pCommandLine);
-    if (!pCommandLine)
+    if (!pCommandLine || pCommandLine->CursorPos > pCommandLine->Len ||
+        pCommandLine->Len >= sizeof(pCommandLine->Buff) - 1)
         return;
 
-    pCommandLine->Buff[pCommandLine->CursorPos] = symbol;
-    WshShellStr_IncrInterCnt(&(pCommandLine->CursorPos), WSH_SHELL_INTR_BUFF_LEN);
-    WshShellStr_IncrInterCnt(&(pCommandLine->Len), WSH_SHELL_INTR_BUFF_LEN);
+    WshShell_Char_t* cursor = pCommandLine->Buff + pCommandLine->CursorPos;
+    if (pCommandLine->CursorPos < pCommandLine->Len)
+        WSH_SHELL_MEMMOVE(cursor + 1, cursor, pCommandLine->Len - pCommandLine->CursorPos);
+    *cursor = symbol;
+    pCommandLine->CursorPos++;
+    pCommandLine->Buff[++pCommandLine->Len] = '\0';
 }
 
 void WshShellIO_PrintInterBuff(const WshShellIO_CommandLine_t* pcCommandLine) {
@@ -64,66 +76,41 @@ void WshShellIO_RefreshConsoleFromInterBuff(WshShellIO_CommandLine_t* pCommandLi
     if (!pCommandLine)
         return;
 
-    // Move cursor to the beginning
-    for (WshShell_Size_t cur = pCommandLine->CursorPos; cur > 0; cur--)
-        WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_BACKSPACE);  //Move crs left 1 char
-
-    // Clear line to the right of cursor
+    if (pCommandLine->CursorPos)
+        WSH_SHELL_PRINT(WSH_SHELL_ESC_SEQ_START_STR "[%uD", (unsigned)pCommandLine->CursorPos);
     WSH_SHELL_PRINT(WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS);
-
-    // Update line length and cursor position
-    pCommandLine->Len       = WSH_SHELL_STRLEN(pCommandLine->Buff);
+    pCommandLine->Buff[sizeof(pCommandLine->Buff) - 1] = '\0';
+    pCommandLine->Len                                  = WSH_SHELL_STRLEN(pCommandLine->Buff);
     pCommandLine->CursorPos = pCommandLine->Len;
-
     WshShellIO_PrintInterBuff(pCommandLine);
 }
 
 void WshShellIO_RemoveLeftSymbol(WshShellIO_CommandLine_t* pCommandLine) {
     WSH_SHELL_ASSERT(pCommandLine);
-    if (!pCommandLine || pCommandLine->CursorPos == 0)
+    if (!pCommandLine || !pCommandLine->CursorPos || pCommandLine->CursorPos > pCommandLine->Len ||
+        pCommandLine->Len >= sizeof(pCommandLine->Buff))
         return;
 
-    WshShell_Size_t cursorPos = pCommandLine->CursorPos - 1;
-
-    if (pCommandLine->CursorPos <= pCommandLine->Len) {
-        // Shift buffer left from pos
-        for (WshShell_Size_t pos = cursorPos; pos < pCommandLine->Len; pos++) {
-            pCommandLine->Buff[pos] = pCommandLine->Buff[pos + 1];
-        }
-
-        WshShellStr_DecrInterCnt(&pCommandLine->Len);
-        pCommandLine->CursorPos = cursorPos;
-
-        WSH_SHELL_PRINT("%c%s%s%s%s", WSH_SHELL_SYM_BACKSPACE, WSH_SHELL_ESC_SAVE_CURSOR,
-                        WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS, &pCommandLine->Buff[cursorPos],
-                        WSH_SHELL_ESC_RESTORE_CURSOR);
-    } else {
-        // This should not happen, but safe fallback
-        pCommandLine->CursorPos = cursorPos;
-        WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_BACKSPACE);
-    }
+    WshShell_Char_t* cursor = &pCommandLine->Buff[--pCommandLine->CursorPos];
+    WSH_SHELL_MEMMOVE(cursor, cursor + 1, pCommandLine->Len - pCommandLine->CursorPos);
+    pCommandLine->Len--;
+    WSH_SHELL_PRINT("%c%s%s%s%s", WSH_SHELL_SYM_BACKSPACE, WSH_SHELL_ESC_SAVE_CURSOR,
+                    WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS, cursor, WSH_SHELL_ESC_RESTORE_CURSOR);
 }
-
-static const WshShell_Char_t* WshShellIO_InsertStringTemplate =
-    WSH_SHELL_ESC_SAVE_CURSOR WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS
-    "%s" WSH_SHELL_ESC_RESTORE_CURSOR WSH_SHELL_ESC_ARROW_RIGHT;
 
 void WshShellIO_InsertSymbol(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t ch, WshShell_Bool_t starsOrChars) {
     WSH_SHELL_ASSERT(pCommandLine);
-    if (!pCommandLine)
+    if (!pCommandLine || pCommandLine->CursorPos > pCommandLine->Len ||
+        pCommandLine->Len >= sizeof(pCommandLine->Buff) - 1)
         return;
 
-    WshShell_Bool_t insertInMiddle = (WshShell_Bool_t)(pCommandLine->CursorPos < pCommandLine->Len);
-
-    // Shift characters right if inserting in the middle of the line
-    if (insertInMiddle) {
-        for (WshShell_Size_t pos = pCommandLine->Len; pos > pCommandLine->CursorPos; pos--)
-            pCommandLine->Buff[pos] = pCommandLine->Buff[pos - 1];
-    }
-
+    WshShell_Bool_t append = pCommandLine->CursorPos == pCommandLine->Len;
     WshShellIO_WriteToInterBuff(pCommandLine, ch);
-
-    WSH_SHELL_ASSERT(pCommandLine->CursorPos >= 1);
-    WSH_SHELL_PRINT(WshShellIO_InsertStringTemplate,
-                    starsOrChars ? "*" : &pCommandLine->Buff[pCommandLine->CursorPos - 1]);
+    if (append || starsOrChars) {
+        WSH_SHELL_PRINT("%c", starsOrChars ? '*' : ch);
+        return;
+    }
+    WSH_SHELL_PRINT(WSH_SHELL_ESC_SAVE_CURSOR WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS
+                    "%s" WSH_SHELL_ESC_RESTORE_CURSOR WSH_SHELL_ESC_ARROW_RIGHT,
+                    &pCommandLine->Buff[pCommandLine->CursorPos - 1]);
 }

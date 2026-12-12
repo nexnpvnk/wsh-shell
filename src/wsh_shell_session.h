@@ -32,7 +32,7 @@ extern "C" {
  *
  * Hash covers every field after itself, so uninitialised RAM (or a torn write)
  * reads back as invalid. A valid descriptor with RebootsLeft > 0 means an active
- * "keep me logged in" request.
+ * "keep me logged in" request. Invalidate storage when changing the user table.
  */
 typedef struct {
     WshShell_U32_t Hash;        /**< Hash over the fields below. */
@@ -83,6 +83,11 @@ WshShellSession_t WshShellSession_Read(WshShellSessionIO_t* pSessIO);
  * @param[in] session  Descriptor to store (its Hash field is filled in).
  */
 void WshShellSession_Store(WshShellSessionIO_t* pSessIO, WshShellSession_t session);
+
+#if WSH_SHELL_SESSION
+/** Store the descriptor and verify it through the synchronous read callback. */
+WshShell_Bool_t WshShellSession_TryStore(WshShellSessionIO_t* pSessIO, WshShellSession_t session);
+#endif
 
 /**
  * @brief Check whether a descriptor is a valid, active keep request.

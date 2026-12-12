@@ -8,14 +8,13 @@ static void WshShell_Stub_ExtClbk(void* pCtx) {
  * force every function using these to name its parameter that way. */
 #define WSH_SHELL_USER_IS_AUTH(_sh_)       ((_sh_)->CurrUser != NULL)
 #define WSH_SHELL_TMP_LOGIN_IS_EMPTY(_sh_) ((_sh_)->TmpAuth.Login[0] == 0)
-#define WSH_SHELL_TMP_PASS_IS_EMPTY(_sh_)  ((_sh_)->TmpAuth.Pass[0] == 0)
 #define WSH_SHELL_INTER_CMD_EXISTS(_sh_)   ((_sh_)->Interact.Handler != NULL)
 
 static void WshShell_InvitationPrint(const WshShell_t* pcShell) {
     if (!WSH_SHELL_USER_IS_AUTH(pcShell)) {
         if (WSH_SHELL_TMP_LOGIN_IS_EMPTY(pcShell)) {
             WSH_SHELL_PRINT_SYS("Login: ");
-        } else if (WSH_SHELL_TMP_PASS_IS_EMPTY(pcShell)) {
+        } else {
             WSH_SHELL_PRINT_SYS("Password: ");
         }
 
@@ -47,25 +46,14 @@ WSH_SHELL_RET_STATE_t WshShell_Init(WshShell_t* pShell, const WshShell_Char_t* p
 
     pShell->Version = WSH_SHELL_VERSION_STR;
 
-    const WshShell_Size_t numClbks = sizeof(pShell->ExtCallbacks) / sizeof(WshShell_ExtClbk_t);
-    WshShell_ExtClbk_t* pClbkArr   = (WshShell_ExtClbk_t*)&pShell->ExtCallbacks;
-
-    if (!pExtClbks) {
-        // Fill all with stub
-        for (WshShell_Size_t clbk = 0; clbk < numClbks; clbk++) {
-            pClbkArr[clbk] = WshShell_Stub_ExtClbk;
-        }
-    } else {
-        // Fill from provided struct
-        WshShell_ExtClbk_t* pInputArr = (WshShell_ExtClbk_t*)pExtClbks;
-        for (WshShell_Size_t clbk = 0; clbk < numClbks; clbk++) {
-            pClbkArr[clbk] = pInputArr[clbk] ? pInputArr[clbk] : WshShell_Stub_ExtClbk;
-        }
-    }
-
-    /**
-     * First out
-     */
+    if (pExtClbks)
+        pShell->ExtCallbacks = *pExtClbks;
+    if (!pShell->ExtCallbacks.Auth)
+        pShell->ExtCallbacks.Auth = WshShell_Stub_ExtClbk;
+    if (!pShell->ExtCallbacks.DeAuth)
+        pShell->ExtCallbacks.DeAuth = WshShell_Stub_ExtClbk;
+    if (!pShell->ExtCallbacks.SymbolIn)
+        pShell->ExtCallbacks.SymbolIn = WshShell_Stub_ExtClbk;
 
 #if defined(WSH_SHELL_DEBUG_ENABLE)
     const WshShell_Char_t* pcBuildType = "debug";
@@ -92,19 +80,19 @@ WshShell_Bool_t WshShell_Auth(WshShell_t* pShell, const WshShell_Char_t* pcLogin
     if (!pShell || !pcLogin || !pcPass)
         return false;
 
-    pShell->CurrUser = WshShellUser_FindByCredentials(&(pShell->Users), pcLogin, pcPass);
-    if (WSH_SHELL_USER_IS_AUTH(pShell)) {
-        WshShell_PS1Data_t data = {
-            .UserName     = pShell->CurrUser->Login,
-            .DevName      = pShell->DeviceName,
-            .InterCmdName = WSH_SHELL_INTER_CMD_EXISTS(pShell) ? pShell->Interact.CmdName : NULL,
-        };
-        WshShell_GeneratePS1(pShell->PS1, &data);
-        pShell->ExtCallbacks.Auth(NULL);
-        WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
-    }
-
-    return WSH_SHELL_USER_IS_AUTH(pShell);
+    const WshShellUser_t* user = WshShellUser_FindByCredentials(&pShell->Users, pcLogin, pcPass);
+    if (!user)
+        return false;
+    pShell->CurrUser        = user;
+    WshShell_PS1Data_t data = {
+        .UserName     = user->Login,
+        .DevName      = pShell->DeviceName,
+        .InterCmdName = WSH_SHELL_INTER_CMD_EXISTS(pShell) ? pShell->Interact.CmdName : NULL,
+    };
+    WshShell_GeneratePS1(pShell->PS1, &data);
+    pShell->ExtCallbacks.Auth(NULL);
+    WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+    return true;
 }
 
 WshShell_Bool_t WshShell_IsAuth(const WshShell_t* pcShell) {
@@ -115,16 +103,30 @@ WshShell_Bool_t WshShell_IsAuth(const WshShell_t* pcShell) {
     return (bool)WSH_SHELL_USER_IS_AUTH(pcShell);
 }
 
+static void WshShell_ResetInput(WshShell_t* pShell) {
+    pShell->InputOverflow  = false;
+    pShell->EscStorage.Cnt = 0;
+    pShell->PrevSym        = 0;
+    WshShellMisc_Erase(&pShell->TmpAuth, sizeof(pShell->TmpAuth));
+    WshShellIO_ClearInterBuff(&pShell->CommandLine);
+}
+
 void WshShell_DeAuth(WshShell_t* pShell, const WshShell_Char_t* pcReason) {
     WSH_SHELL_ASSERT(pShell && pcReason);
     if (!pShell || !pcReason)
         return;
 
     pShell->CurrUser = NULL;
+    WshShell_ResetInput(pShell);
+    pShell->Interact = (WshShellInteract_t){0};
+    pShell->PS1[0]   = '\0';
+    if (pShell->HistoryIO.Write)
+        WshShellHistory_Flush(&pShell->HistoryIO);
+#if WSH_SHELL_SESSION
+    if (pShell->SessionIO.Write && !WshShell_SessionArm(pShell, 0))
+        WSH_SHELL_PRINT_ERR("Session clear failed\r\n");
+#endif
     pShell->ExtCallbacks.DeAuth(NULL);
-    WshShellHistory_Flush(&(pShell->HistoryIO));
-    /* A logout ends the session: don't silently restore this login after a reboot. */
-    WshShellSession_Clear(&(pShell->SessionIO));
 
     WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
     WSH_SHELL_PRINT_SYS("Shell deAuthed by `%s`!\r\n", pcReason);
@@ -147,13 +149,11 @@ static WshShell_Bool_t WshShell_SessionFindUserIdx(WshShell_t* pShell, WshShell_
 }
 
 WshShell_Bool_t WshShell_SessionArm(WshShell_t* pShell, WshShell_U32_t reboots) {
-    if (!pShell || !pShell->SessionIO.Write)
+    if (!pShell || !pShell->SessionIO.Read || !pShell->SessionIO.Write)
         return false;
 
-    if (reboots == 0) {
-        WshShellSession_Clear(&(pShell->SessionIO));
-        return true;
-    }
+    if (!reboots)
+        return WshShellSession_TryStore(&pShell->SessionIO, (WshShellSession_t){0});
 
     if (!WSH_SHELL_USER_IS_AUTH(pShell))
         return false;
@@ -166,8 +166,7 @@ WshShell_Bool_t WshShell_SessionArm(WshShell_t* pShell, WshShell_U32_t reboots) 
         .RebootsLeft = reboots,
         .UserIdx     = userIdx,
     };
-    WshShellSession_Store(&(pShell->SessionIO), session);
-    return true;
+    return WshShellSession_TryStore(&pShell->SessionIO, session);
 }
 
 WshShell_Bool_t WshShell_SessionRestore(WshShell_t* pShell) {
@@ -178,15 +177,15 @@ WshShell_Bool_t WshShell_SessionRestore(WshShell_t* pShell) {
     if (!WshShellSession_IsValid(&session))
         return false;
 
-    const WshShellUser_t* pcUser = WshShellUser_GetUserByIndex(&(pShell->Users), session.UserIdx);
-    if (pcUser == NULL) {
-        WshShellSession_Clear(&(pShell->SessionIO));
+    if (session.UserIdx >= WshShellUser_GetUsersNum(&pShell->Users)) {
+        WshShellSession_Clear(&pShell->SessionIO);
         return false;
     }
 
-    /* Spend one reboot from the budget so the window can't outlive its count. */
+    const WshShellUser_t* pcUser = WshShellUser_GetUserByIndex(&pShell->Users, session.UserIdx);
     session.RebootsLeft--;
-    WshShellSession_Store(&(pShell->SessionIO), session);
+    if (!WshShellSession_TryStore(&pShell->SessionIO, session))
+        return false;
 
     pShell->CurrUser = pcUser;
 
@@ -247,43 +246,25 @@ static void WshShell_AuthHandler(WshShell_t* pShell) {
     WshShell_Size_t len = pShell->CommandLine.Len;
 
     if (WSH_SHELL_TMP_LOGIN_IS_EMPTY(pShell)) {
-        if (len >= WSH_SHELL_LOGIN_LEN)
-            len = WSH_SHELL_LOGIN_LEN - 1;
-
-        WSH_SHELL_MEMCPY(pShell->TmpAuth.Login, pShell->CommandLine.Buff, len);
-        pShell->TmpAuth.Login[len] = '\0';
-    } else if (WSH_SHELL_TMP_PASS_IS_EMPTY(pShell)) {
-        if (len >= WSH_SHELL_PASS_LEN)
-            len = WSH_SHELL_PASS_LEN - 1;
-
-        WSH_SHELL_MEMCPY(pShell->TmpAuth.Pass, pShell->CommandLine.Buff, len);
-        pShell->TmpAuth.Pass[len] = '\0';
-    }
-
-    if (!WSH_SHELL_TMP_LOGIN_IS_EMPTY(pShell) && !WSH_SHELL_TMP_PASS_IS_EMPTY(pShell)) {
-        WshShell_Bool_t isAuthOk = WshShell_Auth(pShell, pShell->TmpAuth.Login, pShell->TmpAuth.Pass);
-
-        WSH_SHELL_MEMSET((void*)pShell->TmpAuth.Login, 0, WSH_SHELL_LOGIN_LEN);
-        WSH_SHELL_MEMSET((void*)pShell->TmpAuth.Pass, 0, WSH_SHELL_PASS_LEN);
-
-        if (!isAuthOk)
+        if (len <= WSH_SHELL_LOGIN_LEN)
+            WSH_SHELL_MEMCPY(pShell->TmpAuth.Login, pShell->CommandLine.Buff, len + 1);
+        else
             WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+    } else {
+        if (!WshShell_Auth(pShell, pShell->TmpAuth.Login, pShell->TmpAuth.Pass))
+            WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+        WshShellMisc_Erase(&pShell->TmpAuth, sizeof(pShell->TmpAuth));
     }
-
-    WshShellIO_ClearInterBuff(&(pShell->CommandLine));
+    WshShellIO_ClearInterBuff(&pShell->CommandLine);
 }
 
 static void WshShell_StringHandler(WshShell_t* pShell) {
-    pShell->CommandLine.Buff[pShell->CommandLine.Len] = 0;
-
-    const WshShell_Char_t* pcCmdStr = WshShellStr_TrimString(pShell->CommandLine.Buff, pShell->CommandLine.Len);
-    WshShell_Char_t cmdStr[WSH_SHELL_INTR_BUFF_LEN] = {0};
-    WSH_SHELL_STRNCPY(cmdStr, pcCmdStr, WSH_SHELL_INTR_BUFF_LEN - 1);
-
-    WshShell_Size_t argc                                      = 0;
-    const WshShell_Char_t* pcArgv[WSH_SHELL_CMD_ARGS_MAX_NUM] = {0};
-
-    WshShellStr_ParseToArgcArgv(cmdStr, &argc, pcArgv, WSH_SHELL_CMD_ARGS_MAX_NUM);
+    /* Keep the display buffer intact for callbacks and asynchronous redraws. */
+    WshShell_Char_t copy[WSH_SHELL_INTR_BUFF_LEN];
+    WSH_SHELL_MEMCPY(copy, pShell->CommandLine.Buff, pShell->CommandLine.Len + 1);
+    const WshShell_Char_t* pcArgv[WSH_SHELL_CMD_ARGS_MAX_NUM];
+    WshShell_Size_t argc = 0;
+    WshShellStr_ParseToArgcArgv(copy, &argc, pcArgv, WSH_SHELL_CMD_ARGS_MAX_NUM);
     if (argc == 0) {
         if (pShell->CommandLine.Len != 0)
             WshShellIO_ClearInterBuff(&(pShell->CommandLine));
@@ -291,17 +272,26 @@ static void WshShell_StringHandler(WshShell_t* pShell) {
         return;
     }
 
-    WshShellHistory_SaveCmd(&(pShell->HistoryIO), pcCmdStr, WSH_SHELL_STRLEN(pcCmdStr));
-
+#if WSH_SHELL_HISTORY
+    const WshShell_Char_t* line = pShell->CommandLine.Buff;
+    WshShell_Size_t len         = pShell->CommandLine.Len;
+    while (len && *line == ' ') {
+        line++;
+        len--;
+    }
+    while (len && line[len - 1] == ' ')
+        len--;
+    WshShellHistory_SaveCmd(&pShell->HistoryIO, line, len);
+#endif
     const WshShellCmd_t* pcCmd      = WshShellDefCmd_GetPtr();
     WshShellCmdHandler_t cmdHandler = NULL;
 
-    if (WSH_SHELL_STRNCMP(pcCmd->Name, pcArgv[0], WSH_SHELL_CMD_NAME_LEN) == 0) {
+    if (pcCmd && WSH_SHELL_STRCMP(pcCmd->Name, pcArgv[0]) == 0) {
         cmdHandler = pcCmd->Handler;
     } else {
         pcCmd = WshShellCmd_SearchCmd(&(pShell->Commands), pcArgv[0]);
         if (pcCmd == NULL) {
-            WSH_SHELL_PRINT_WARN("Command \"%s\" not found!\r\n", pcCmdStr);
+            WSH_SHELL_PRINT_WARN("Command \"%s\" not found!\r\n", pcArgv[0]);
         } else if ((pShell->CurrUser->Groups & pcCmd->Groups) != 0) {
             cmdHandler = pcCmd->Handler;
         } else {
@@ -394,7 +384,7 @@ static void WshShell_StringHandler(WshShell_t* pShell) {
                                                                             : WSH_SHELL_PRINT_ERR,
                                   "Command execution: %s\r\n", WshShell_GetRetStateStr(retState));
         } else {
-            if (WSH_SHELL_INTER_CMD_EXISTS(pShell)) {
+            if (pShell->CurrUser && WSH_SHELL_INTER_CMD_EXISTS(pShell)) {
                 WshShell_PS1Data_t data = {
                     .UserName     = pShell->CurrUser->Login,
                     .DevName      = pShell->DeviceName,
@@ -413,7 +403,7 @@ static void WshShell_StringInteractHandler(WshShell_t* pShell) {
     pShell->CommandLine.Buff[pShell->CommandLine.Len] = 0;
     const WshShell_Char_t* pcCmdStr                   = pShell->CommandLine.Buff;
 
-    WshShellHistory_SaveCmd(&(pShell->HistoryIO), pcCmdStr, WSH_SHELL_STRLEN(pcCmdStr));
+    WshShellHistory_SaveCmd(&pShell->HistoryIO, pcCmdStr, pShell->CommandLine.Len);
     pShell->Interact.Handler(&(pShell->CommandLine));
     WshShellIO_ClearInterBuff(&(pShell->CommandLine));
 }
@@ -434,7 +424,7 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
             WSH_SHELL_PRINT("^C");
             if (WSH_SHELL_INTER_CMD_EXISTS(pShell))
                 WshShell_ExitInteractive(pShell);
-            WshShellIO_ClearInterBuff(&(pShell->CommandLine));
+            WshShell_ResetInput(pShell);
             WSH_SHELL_PRINT(WSH_SHELL_END_LINE);
             WshShell_InvitationPrint(pShell);
             break;
@@ -442,6 +432,9 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
         case WSH_SHELL_SYM_EXIT:
             if (WSH_SHELL_INTER_CMD_EXISTS(pShell)) {
                 WshShell_ExitInteractive(pShell);
+                pShell->InputOverflow = false;
+                if (pShell->CommandLine.Len)
+                    WshShellIO_ClearInterBuff(&pShell->CommandLine);
                 WSH_SHELL_PRINT(WSH_SHELL_END_LINE);
                 WshShell_InvitationPrint(pShell);
             } else
@@ -450,13 +443,20 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
 
         case WSH_SHELL_SYM_BACKSPACE:
         case WSH_SHELL_SYM_DELETE:
-            WshShellIO_RemoveLeftSymbol(&(pShell->CommandLine));
+            WshShellIO_RemoveLeftSymbol(&pShell->CommandLine);
+            if (!pShell->CurrUser && !WSH_SHELL_TMP_LOGIN_IS_EMPTY(pShell) &&
+                pShell->CommandLine.Len < sizeof(pShell->TmpAuth.Pass))
+                pShell->TmpAuth.Pass[pShell->CommandLine.Len] = '\0';
             break;
 
         case WSH_SHELL_SYM_TAB:
             if (!WSH_SHELL_USER_IS_AUTH(pShell))
                 break;
 
+            if (pShell->CommandLine.CursorPos != pShell->CommandLine.Len) {
+                WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+                break;
+            }
             if (WshShellAutocomplete_Try(pShell->CommandLine.Buff, pShell->CommandLine.Len, &(pShell->Commands))) {
                 WshShellIO_RefreshConsoleFromInterBuff(&(pShell->CommandLine));
             } else {
@@ -475,9 +475,20 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
                 return;
             }
 
-            WshShell_Bool_t starsOrChars =
-                (bool)(!WSH_SHELL_USER_IS_AUTH(pShell) && !WSH_SHELL_TMP_LOGIN_IS_EMPTY(pShell));
-            WshShellIO_InsertSymbol(&(pShell->CommandLine), symbol, starsOrChars);
+            WshShell_Size_t len      = pShell->CommandLine.Len;
+            WshShell_Bool_t password = !pShell->CurrUser && !WSH_SHELL_TMP_LOGIN_IS_EMPTY(pShell);
+            if (len >= sizeof(pShell->CommandLine.Buff) - 1 || (password && len >= WSH_SHELL_PASS_LEN)) {
+                pShell->InputOverflow = true;
+                WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+                return;
+            }
+            /* Integrators may redraw CommandLine when asynchronous logs arrive.
+             * Keep the secret out of that public display buffer entirely. */
+            if (password) {
+                pShell->TmpAuth.Pass[len]     = symbol;
+                pShell->TmpAuth.Pass[len + 1] = '\0';
+            }
+            WshShellIO_InsertSymbol(&pShell->CommandLine, password ? '*' : symbol, password);
             break;
     }
 }
@@ -509,8 +520,20 @@ void WshShell_InsertChar(WshShell_t* pShell, const WshShell_Char_t symbol) {
         SHELL_SAVE_PREV_AND_RETURN(pShell, symbol);
     }
 
+    if (promptWaitRes == WSH_SHELL_RET_STATE_SUCCESS && !isEnterPressed) {
+        WshShell_InvitationPrint(pShell);
+        SHELL_SAVE_PREV_AND_RETURN(pShell, symbol);
+    }
+
     if (isEnterPressed) {
+        pShell->EscStorage.Cnt = 0;
         WSH_SHELL_PRINT(WSH_SHELL_END_LINE);
+        if (pShell->InputOverflow) {
+            WshShell_ResetInput(pShell);
+            WSH_SHELL_PRINT_ERR("Input too long\r\n");
+            WshShell_InvitationPrint(pShell);
+            SHELL_SAVE_PREV_AND_RETURN(pShell, symbol);
+        }
 
         if (!WSH_SHELL_USER_IS_AUTH(pShell)) {
             WshShell_AuthHandler(pShell);
@@ -529,8 +552,13 @@ void WshShell_InsertChar(WshShell_t* pShell, const WshShell_Char_t symbol) {
         SHELL_SAVE_PREV_AND_RETURN(pShell, symbol);
     }
 
-    if (WshShellEsc_IsSeqStarted(&(pShell->EscStorage))) {
-        WshShellEsc_Handler(&(pShell->HistoryIO), &(pShell->CommandLine), &(pShell->EscStorage), symbol);
+    if (symbol == WSH_SHELL_SYM_CANCEL || symbol == WSH_SHELL_SYM_EXIT) {
+        pShell->EscStorage.Cnt = 0;
+    } else if (pShell->InputOverflow) {
+        SHELL_SAVE_PREV_AND_RETURN(pShell, symbol);
+    } else if (WshShellEsc_IsSeqStarted(&pShell->EscStorage)) {
+        WshShellEsc_Handler(pShell->CurrUser ? &pShell->HistoryIO : NULL, &pShell->CommandLine, &pShell->EscStorage,
+                            symbol);
         SHELL_SAVE_PREV_AND_RETURN(pShell, symbol);
     }
 

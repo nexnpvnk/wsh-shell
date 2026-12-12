@@ -31,6 +31,15 @@ void WshShellSession_Store(WshShellSessionIO_t* pSessIO, WshShellSession_t sessi
     pSessIO->Write(session);
 }
 
+WshShell_Bool_t WshShellSession_TryStore(WshShellSessionIO_t* pSessIO, WshShellSession_t session) {
+    if (!pSessIO || !pSessIO->Read || !pSessIO->Write)
+        return false;
+    WshShellSession_Store(pSessIO, session);
+    WshShellSession_t saved = pSessIO->Read();
+    return saved.RebootsLeft == session.RebootsLeft && saved.UserIdx == session.UserIdx &&
+           saved.Hash == WshShellSession_CalcHash(&session);
+}
+
 void WshShellSession_Clear(WshShellSessionIO_t* pSessIO) {
     WshShellSession_Store(pSessIO, (WshShellSession_t){0});
 }
@@ -46,7 +55,7 @@ void WshShellSession_Init(WshShellSessionIO_t* pSessIO, WshShellSession_ReadHand
 
     /* Discard uninitialised/corrupt backing store so it is never restored. */
     WshShellSession_t stored = pSessIO->Read();
-    if (!WshShellSession_IsValid(&stored))
+    if (stored.Hash != WshShellSession_CalcHash(&stored))
         WshShellSession_Clear(pSessIO);
 }
 

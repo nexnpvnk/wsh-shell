@@ -89,7 +89,7 @@ void WshShellPromptWait_Attach(WshShellPromptWait_t* pWait, WshShellPromptWait_H
  * @param[in]     symbol  Character entered by the user.
  * @return  WSH_SHELL_RET_STATE_ERR_PARAM if some problems with input params
  *          WSH_SHELL_RET_STATE_ERR_EMPTY if there are no handler attached
- *          WSH_SHELL_RET_STATE_ERR_BUSY if normal shell processing should continue
+ *          WSH_SHELL_RET_STATE_ERR_BUSY if the handler is still waiting for input
  *          WSH_SHELL_RET_STATE_SUCCESS if the symbol was handled by the prompt-wait mechanism
  */
 WSH_SHELL_RET_STATE_t WshShellPromptWait_Handle(WshShellPromptWait_t* pWait, WshShell_Char_t symbol);

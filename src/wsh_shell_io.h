@@ -101,7 +101,7 @@ extern "C" {
 #if WSH_SHELL_PRINT_SYS_ENABLE
 #define WSH_SHELL_PRINT_SYS(_f_, ...) WSH_SHELL_PRINT(WSH_SHELL_COLOR_SYS _f_ WSH_SHELL_ESC_RESET_STYLE, ##__VA_ARGS__)
 #else
-#define WSH_SHELL_PRINT_SYS(_f_, ...)
+#define WSH_SHELL_PRINT_SYS(_f_, ...) ((void)0)
 #endif
 
 #define WSH_SHELL_LOG_TAG(_color_, _name_) \
@@ -120,19 +120,19 @@ extern "C" {
 #if WSH_SHELL_PRINT_INFO_ENABLE
 #define WSH_SHELL_PRINT_INFO(...) WSH_SHELL_PRINT_TAGGED(INFO, __VA_ARGS__)
 #else
-#define WSH_SHELL_PRINT_INFO(...)
+#define WSH_SHELL_PRINT_INFO(...) ((void)0)
 #endif
 
 #if WSH_SHELL_PRINT_WARN_ENABLE
 #define WSH_SHELL_PRINT_WARN(...) WSH_SHELL_PRINT_TAGGED(WARN, __VA_ARGS__)
 #else
-#define WSH_SHELL_PRINT_WARN(...)
+#define WSH_SHELL_PRINT_WARN(...) ((void)0)
 #endif
 
 #if WSH_SHELL_PRINT_ERR_ENABLE
 #define WSH_SHELL_PRINT_ERR(...) WSH_SHELL_PRINT_TAGGED(ERR, __VA_ARGS__)
 #else
-#define WSH_SHELL_PRINT_ERR(...)
+#define WSH_SHELL_PRINT_ERR(...) ((void)0)
 #endif
 
 /** @brief Print a runtime string as data, not as a printf format (safe for buffers containing '%'). */
@@ -221,7 +221,7 @@ void WshShellIO_ClearInterBuff(WshShellIO_CommandLine_t* pCommandLine);
 /**
  * @brief Writes a character into the interaction buffer at the cursor position.
  *
- * Increments cursor and line length accordingly.
+ * Shifts the suffix if needed. A full buffer remains unchanged.
  *
  * @param pCommandLine Pointer to the interaction buffer.
  * @param symbol    Character to write.
@@ -252,8 +252,7 @@ void WshShellIO_RefreshConsoleFromInterBuff(WshShellIO_CommandLine_t* pCommandLi
  *   it removes the symbol to the left of the cursor,
  *   shifts the rest of the line left,
  *   and updates both the buffer and terminal display.
- * - If the cursor is beyond the line length (unexpected),
- *   only moves the cursor one position left.
+ * - An invalid cursor or length leaves the buffer unchanged.
  *
  * Also updates the internal buffer length and uses ANSI escape sequences
  * to visually update the terminal.
@@ -274,11 +273,9 @@ void WshShellIO_RemoveLeftSymbol(WshShellIO_CommandLine_t* pCommandLine);
  *   symbol or an asterisk (`*`) if `starsOrChars` is true (used for password masking).
  *
  * Cursor position and buffer length are updated internally.
- * Asserts that `pCommandLine` is valid and that `CursorPos >= 1` before printing.
- *
  * @param pCommandLine Pointer to the interaction buffer.
- * @param ch        The symbol to insert.
- * @param starsOrChars If true, prints `*` instead of the actual character.
+ * @param ch Character to insert.
+ * @param starsOrChars If true, echo an asterisk.
  */
 void WshShellIO_InsertSymbol(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t ch, WshShell_Bool_t starsOrChars);
 
