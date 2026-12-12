@@ -67,18 +67,18 @@ The table uses Cortex-M7, `-O1`, and arm-none-eabi-gcc 15.3.1. For a Cortex-M0 s
 
 | Config | FLASH, KB | ΔFLASH, KB | RAM, KB | sizeof(WshShell_t), B |
 | ------ | --------- | ---------- | ------- | --------------------- |
-| All features disabled | 5.22949 | — | 0.00000 | 352 |
-| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 6.37793 | +1.14844 | 0.00000 | 352 |
-| +WSH_SHELL_INTERACTIVE_MODE | 6.46582 | +0.08789 | 0.00000 | 352 |
-| +WSH_SHELL_HISTORY | 7.45801 | +0.99219 | 0.00000 | 352 |
-| +WSH_SHELL_AUTOCOMPLETE | 8.81543 | +1.35742 | 0.00000 | 352 |
-| +WSH_SHELL_PS1_CUSTOM | 8.81934 | +0.00391 | 0.00000 | 352 |
-| +WSH_SHELL_PROMPT_WAIT | 9.04004 | +0.22070 | 0.00000 | 352 |
-| +WSH_SHELL_DEF_COMMAND | 11.33691 | +2.29688 | 0.00000 | 352 |
-| +WSH_SHELL_SESSION | 12.42285 | +1.08594 | 0.00000 | 352 |
-| +WSH_SHELL_PRINT_OPT_HELP | 12.70801 | +0.28516 | 0.00000 | 352 |
-| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 13.16504 | +0.45703 | 0.00000 | 352 |
-| +WSH_SHELL_SUBCOMMANDS | 17.21777 | +4.05273 | 0.00000 | 352 |
+| All features disabled | 5.21387 | — | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 6.36230 | +1.14844 | 0.00000 | 352 |
+| +WSH_SHELL_INTERACTIVE_MODE | 6.45020 | +0.08789 | 0.00000 | 352 |
+| +WSH_SHELL_HISTORY | 7.44238 | +0.99219 | 0.00000 | 352 |
+| +WSH_SHELL_AUTOCOMPLETE | 8.79980 | +1.35742 | 0.00000 | 352 |
+| +WSH_SHELL_PS1_CUSTOM | 8.80371 | +0.00391 | 0.00000 | 352 |
+| +WSH_SHELL_PROMPT_WAIT | 9.02441 | +0.22070 | 0.00000 | 352 |
+| +WSH_SHELL_DEF_COMMAND | 11.32129 | +2.29688 | 0.00000 | 352 |
+| +WSH_SHELL_SESSION | 12.40723 | +1.08594 | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_OPT_HELP | 12.69238 | +0.28516 | 0.00000 | 352 |
+| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 13.14941 | +0.45703 | 0.00000 | 352 |
+| +WSH_SHELL_SUBCOMMANDS | 17.20215 | +4.05273 | 0.00000 | 352 |
 
 The table counts live sections from the shell object files in units of 1024 bytes. Initialized data occupies both flash and RAM. The linker discards unused functions, including the generic option getter if no command calls it.
 
