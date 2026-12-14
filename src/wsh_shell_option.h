@@ -16,7 +16,13 @@
 extern "C" {
 #endif
 
+#include "wsh_shell_cfg.h"
 #include "wsh_shell_types.h"
+
+/* Existing application configs retain the public, native-width layout. */
+#ifndef WSH_SHELL_COMPACT_OPTIONS
+#define WSH_SHELL_COMPACT_OPTIONS 0
+#endif
 
 #define WSH_SHELL_OPT_ACCESS_NO      0x00
 #define WSH_SHELL_OPT_ACCESS_READ    0x01
@@ -159,6 +165,10 @@ typedef enum {
 #undef X_ENTRY
 } WSH_SHELL_OPTION_TYPE_t;
 
+#if WSH_SHELL_COMPACT_OPTIONS
+typedef char WshShellOptionTypeFitsByte[(WSH_SHELL_OPTION_END <= UINT8_MAX) ? 1 : -1];
+#endif
+
 /**
  * @brief Human-readable names of option types.
  */
@@ -198,10 +208,22 @@ typedef struct {
  * It contains type, access level, required arguments, and optional short/long flags and description.
  */
 typedef struct {
+#if WSH_SHELL_COMPACT_OPTIONS
+#if WSH_SHELL_CMD_ARGS_MAX_NUM > 255 || WSH_SHELL_CMD_OPTIONS_MAX_NUM > 255
+#error Compact option tables require at most 255 arguments and options
+#endif
+    /* Four bytes before the naturally aligned pointers. IDs are application
+     * defined, including the sentinel ID, and must fit in one byte. */
+    WshShell_U8_t ID;
+    WshShell_U8_t Type;
+    WshShell_U8_t Access;
+    WshShell_U8_t ArgNum;
+#else
     WshShell_Size_t ID;               /**< Option identifier (for internal use). */
     WSH_SHELL_OPTION_TYPE_t Type;     /**< Option type. */
     WshShell_Size_t Access;           /**< Access level required to use this option. */
     WshShell_Size_t ArgNum;           /**< Number of arguments expected by this option. */
+#endif
     const WshShell_Char_t* ShortName; /**< Short flag (e.g. `"-v"`) */
     const WshShell_Char_t* LongName;  /**< Long flag (e.g. `"--verbose"`) */
     const WshShell_Char_t* Descr;     /**< Optional help description. */

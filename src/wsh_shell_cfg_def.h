@@ -105,6 +105,12 @@
  * Enum option type (closed-set string values with autocomplete)
  * ─────────────────────────────────────────────
  */
+/* Opt in only for byte-sized option IDs, access masks and argument counts.
+ * Rebuild every command table with the same configuration. */
+#ifndef WSH_SHELL_COMPACT_OPTIONS
+#define WSH_SHELL_COMPACT_OPTIONS 0
+#endif
+
 /* Disable strtof on targets that do not accept floating-point options. */
 #ifndef WSH_SHELL_OPTION_FLOAT_ENABLE
 #define WSH_SHELL_OPTION_FLOAT_ENABLE 1

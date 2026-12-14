@@ -22,6 +22,7 @@ def test_core(tmp_path: Path, profile: str) -> None:
             "PS1_MAX_LEN": 64,
             "SESSION": 0,
             "OPTION_FLOAT_ENABLE": 0,
+            "COMPACT_OPTIONS": 1,
         },
         "flat": {"SUBCOMMANDS": 0, "PS1_CUSTOM": 0, "PROMPT_WAIT": 0, "DEL_7F_FORWARD": 1},
     }

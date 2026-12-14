@@ -74,6 +74,14 @@ static void check_history(void) {
 }
 
 static void check_values(void) {
+#if WSH_SHELL_COMPACT_OPTIONS
+    _Static_assert(offsetof(WshShellOption_t, ShortName) == _Alignof(void*), "unexpected option padding");
+    WshShellOption_t last = {UINT8_MAX, WSH_SHELL_OPT_END()};
+    assert(last.ID == UINT8_MAX && last.Type == WSH_SHELL_OPTION_END);
+#else
+    WshShellOption_t wide = {256, WSH_SHELL_OPT_END()};
+    assert(wide.ID == 256);
+#endif
     WshShellOption_t opt     = {1, WSH_SHELL_OPT_INT(WSH_SHELL_OPT_ACCESS_ANY, "-n", "--count", "")};
     WshShellOption_Ctx_t ctx = {.Option = &opt, .TokenPos = 1};
     const char* argv[]       = {"test", "-n", "0x2a"};
