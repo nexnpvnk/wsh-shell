@@ -46,6 +46,11 @@ static void history_write(WshShellHistory_t history) {
 }
 
 static void check_history(void) {
+#if WSH_SHELL_COMPACT_STATE && WSH_SHELL_HISTORY_RAM_ONLY && WSH_SHELL_HISTORY_BUFF_SIZE <= UINT8_MAX
+    _Static_assert(sizeof(WshShellHistory_Index_t) == 1, "compact history");
+#else
+    _Static_assert(sizeof(WshShellHistory_Index_t) == sizeof(size_t), "native history");
+#endif
     WshShellHistoryIO_t io;
     WshShellHistory_Init(&io, history_read, history_write);
     char padding[WSH_SHELL_HISTORY_BUFF_SIZE - 3];
@@ -172,6 +177,11 @@ static void check_completion(void) {
 }
 
 static void check_delete(WshShell_t* shell) {
+#if WSH_SHELL_COMPACT_STATE && WSH_SHELL_INTR_BUFF_LEN <= 256
+    _Static_assert(sizeof(WshShellIO_Index_t) == 1, "compact input");
+#else
+    _Static_assert(sizeof(WshShellIO_Index_t) == sizeof(size_t), "native input");
+#endif
     WshShellIO_CommandLine_t* line = &shell->CommandLine;
     send(shell, "\x1b[3~abc\x1b[3~");
     assert(line->CursorPos == 3 && line->Len == 3 && !strcmp(line->Buff, "abc"));

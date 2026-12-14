@@ -45,6 +45,17 @@ static inline void WshShellIO_PutChar(WshShell_Char_t ch) {
 #define WSH_SHELL_WRITE_LITERAL(text) WSH_SHELL_PRINT(text)
 #endif
 
+#ifndef WSH_SHELL_COMPACT_STATE
+#define WSH_SHELL_COMPACT_STATE 0
+#endif
+
+/* A line of N bytes holds at most N - 1 characters including all edits. */
+#if WSH_SHELL_COMPACT_STATE && WSH_SHELL_INTR_BUFF_LEN <= 256
+typedef WshShell_U8_t WshShellIO_Index_t;
+#else
+typedef WshShell_Size_t WshShellIO_Index_t;
+#endif
+
 /** @name Control characters */
 ///@{
 #define WSH_SHELL_SYM_BACKSPACE '\b' /**< Backspace character */
@@ -228,8 +239,8 @@ void WshShellIO_PrintTagged(WSH_SHELL_PRINT_t level, const char* format, ...);
  */
 typedef struct {
     WshShell_Char_t Buff[WSH_SHELL_INTR_BUFF_LEN]; /**< Input buffer for interactive line. */
-    WshShell_Size_t Len;                           /**< Current length of the buffer. */
-    WshShell_Size_t CursorPos;                     /**< Current cursor position in the buffer. */
+    WshShellIO_Index_t Len;                        /**< Current length of the buffer. */
+    WshShellIO_Index_t CursorPos;                  /**< Current cursor position in the buffer. */
 } WshShellIO_CommandLine_t;
 
 /**

@@ -118,7 +118,9 @@ typedef struct {
     WshShellCmd_Table_t Commands; /**< Registered command table. */
 
     WshShellHistoryIO_t HistoryIO; /**< Command history buffer and ops. */
+#if WSH_SHELL_SESSION || !WSH_SHELL_COMPACT_STATE
     WshShellSessionIO_t SessionIO; /**< Persistent login session storage ops. */
+#endif
     WshShellInteract_t Interact;   /**< Interactive command interface. */
     WshShellPromptWait_t PromptWait;
 

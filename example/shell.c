@@ -40,6 +40,7 @@ static void WshShellHistory_Write(WshShellHistory_t history) {
 }
 #endif
 
+#if WSH_SHELL_SESSION
 /*
  * On a microcontroller the session descriptor lives in a no-init RAM region that
  * survives a warm reboot. The PC example has no such memory, so an optional file
@@ -76,6 +77,8 @@ static void Shell_SessionWrite(WshShellSession_t session) {
         fclose(pFile);
     }
 }
+
+#endif
 
 static void Shell_AuthClbk(void* pCtx) {
     (void)(pCtx);
@@ -205,7 +208,11 @@ static const WshShellCmd_t Shell_ExitCmd = {
 static const WshShellCmd_t* Shell_CmdTable[] = {&Shell_DumpCmd, &Shell_ExitCmd};
 
 bool Shell_Init(const char* pcHostName, const char* pcLogin, const char* pcPass, const char* pcSessionFile) {
+#if WSH_SHELL_SESSION
     Shell_SessionPath = pcSessionFile;
+#else
+    (void)pcSessionFile;
+#endif
 
     if (WshShell_Init(&Shell, pcHostName, NULL, &Shell_Callbacks) != WSH_SHELL_RET_STATE_SUCCESS) {
         return false;
@@ -221,7 +228,9 @@ bool Shell_Init(const char* pcHostName, const char* pcLogin, const char* pcPass,
 #else
     WshShellHistory_Init(&Shell.HistoryIO, WshShellHistory_Read, WshShellHistory_Write);
 #endif
+#if WSH_SHELL_SESSION
     WshShellSession_Init(&Shell.SessionIO, Shell_SessionRead, Shell_SessionWrite);
+#endif
 
     if (WshShellCmd_Attach(&Shell.Commands, Shell_CmdTable, WSH_SHELL_ARR_LEN(Shell_CmdTable)) !=
         WSH_SHELL_RET_STATE_SUCCESS)

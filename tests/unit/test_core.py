@@ -16,7 +16,7 @@ def test_core(tmp_path: Path, profile: str) -> None:
     settings = {
         "default": {},
         "no-menu": {"CMD_USER_ENABLE": 0, "CMD_HISTORY_ENABLE": 0, "CMD_TOKENIZE_ENABLE": 0},
-        "no-tokenize": {"CMD_TOKENIZE_ENABLE": 0},
+        "no-tokenize": {"CMD_TOKENIZE_ENABLE": 0, "COMPACT_STATE": 1, "INTR_BUFF_LEN": 512},
         "mcu": {
             "INTR_BUFF_LEN": 256,
             "HISTORY_BUFF_SIZE": 128,
@@ -25,6 +25,7 @@ def test_core(tmp_path: Path, profile: str) -> None:
             "SESSION": 0,
             "OPTION_FLOAT_ENABLE": 0,
             "COMPACT_OPTIONS": 1,
+            "COMPACT_STATE": 1,
             "ANSI_EDIT": 1,
             "HISTORY_RAM_ONLY": 1,
         },

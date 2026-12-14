@@ -14,6 +14,10 @@
 
 #include "wsh_shell_cfg.h"
 
+#ifndef WSH_SHELL_COMPACT_STATE
+#define WSH_SHELL_COMPACT_STATE 0
+#endif
+
 #ifndef WSH_SHELL_HISTORY_RAM_ONLY
 #define WSH_SHELL_HISTORY_RAM_ONLY 0
 #endif
@@ -33,6 +37,16 @@ typedef enum {
     WSH_SHELL_HIST_CMD_NEXT      /**< Navigate to the next command. */
 } WSH_SHELL_HIST_CMD_DIR_t;
 
+/* A ring index must also represent the size during a wrap. Do not change
+ * the layout of any snapshot passed to persistent storage callbacks. */
+#if WSH_SHELL_COMPACT_STATE && WSH_SHELL_HISTORY_RAM_ONLY && WSH_SHELL_HISTORY_BUFF_SIZE <= UINT8_MAX
+typedef WshShell_U8_t WshShellHistory_Index_t;
+typedef WshShell_U8_t WshShellHistory_Direction_t;
+#else
+typedef WshShell_Size_t WshShellHistory_Index_t;
+typedef WSH_SHELL_HIST_CMD_DIR_t WshShellHistory_Direction_t;
+#endif
+
 /**
  * @brief Internal structure for storing command history buffer.
  * 
@@ -41,10 +55,10 @@ typedef enum {
  */
 typedef struct {
     WshShell_Char_t StorageBuff[WSH_SHELL_HISTORY_BUFF_SIZE]; /**< Circular buffer for commands. */
-    WshShell_Size_t HeadIdx;                                  /**< Index of the buffer start. */
-    WshShell_Size_t TailIdx;                                  /**< Index of the buffer end. */
-    WshShell_Size_t LastSavedCmdIdx;                          /**< Index of the last saved command. */
-    WSH_SHELL_HIST_CMD_DIR_t PrevDir;                         /**< Last direction of history navigation. */
+    WshShellHistory_Index_t HeadIdx;                          /**< Index of the buffer start. */
+    WshShellHistory_Index_t TailIdx;                          /**< Index of the buffer end. */
+    WshShellHistory_Index_t LastSavedCmdIdx;                  /**< Index of the last saved command. */
+    WshShellHistory_Direction_t PrevDir;                      /**< Last direction of history navigation. */
     WshShell_Bool_t LimitIsReached;                           /**< Flag indicating buffer search boundary reached. */
 } WshShellHistory_Data_t;
 

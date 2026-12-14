@@ -43,9 +43,10 @@ static void WshShellEsc_ArrowRight(WshShellHistoryIO_t* pHistIO, WshShellIO_Comm
     if (!pCommandLine)
         return;
 
-    if (pCommandLine->CursorPos < pCommandLine->Len) {
+    if (pCommandLine->CursorPos < pCommandLine->Len &&
+        pCommandLine->CursorPos < sizeof(pCommandLine->Buff) - 1) {
         WSH_SHELL_WRITE_LITERAL(WSH_SHELL_ESC_ARROW_RIGHT);
-        WshShellStr_IncrInterCnt(&(pCommandLine->CursorPos), WSH_SHELL_INTR_BUFF_LEN);
+        pCommandLine->CursorPos++;
     }
 }
 
@@ -58,7 +59,7 @@ static void WshShellEsc_ArrowLeft(WshShellHistoryIO_t* pHistIO, WshShellIO_Comma
 
     if (pCommandLine->CursorPos > 0) {
         WSH_SHELL_WRITE_LITERAL(WSH_SHELL_ESC_ARROW_LEFT);
-        WshShellStr_DecrInterCnt(&(pCommandLine->CursorPos));
+        pCommandLine->CursorPos--;
     }
 }
 

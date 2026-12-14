@@ -105,7 +105,9 @@ int main(void) {
     WshShellUser_Attach(&Shell.Users, Users, 1, 0);
     WshShellCmd_Attach(&Shell.Commands, Cmds, 1);
     WshShellHistory_Init(&Shell.HistoryIO, HistRead, HistWrite);
+#if WSH_SHELL_SESSION || !WSH_SHELL_COMPACT_STATE
     WshShellSession_Init(&Shell.SessionIO, SessRead, SessWrite);
+#endif
     WshShell_Auth(&Shell, "user", "pass");
     WshShell_SessionArm(&Shell, 1);
     WshShell_SessionRestore(&Shell);

@@ -119,6 +119,12 @@
  * Enum option type (closed-set string values with autocomplete)
  * ─────────────────────────────────────────────
  */
+/* Shrink bounded counters and omit disabled session fields. Public ABI change.
+ * Persistent history snapshots always keep their original field widths. */
+#ifndef WSH_SHELL_COMPACT_STATE
+#define WSH_SHELL_COMPACT_STATE 0
+#endif
+
 /* Opt in only for byte-sized option IDs, access masks and argument counts.
  * Rebuild every command table with the same configuration. */
 #ifndef WSH_SHELL_COMPACT_OPTIONS
