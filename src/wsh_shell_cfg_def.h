@@ -195,6 +195,11 @@ typedef enum { WSH_SHELL_CMD_GROUP_LIST } WSH_SHELL_CMD_GROUP_t;
 #define WSH_SHELL_INTR_BUFF_LEN         64  // Interactive input buffer
 #define WSH_SHELL_ESC_BUFF_LEN          8   // Escape sequence buffer
 
+/* Use ICH/DCH only for terminals supporting single-row ANSI editing. */
+#ifndef WSH_SHELL_ANSI_EDIT
+#define WSH_SHELL_ANSI_EDIT 0
+#endif
+
 /* Set to 1 only when Backspace sends 0x08 and Delete sends a single 0x7F.
  * The standard Delete key sequence ESC [ 3 ~ always deletes forward. */
 #ifndef WSH_SHELL_DEL_7F_FORWARD

@@ -1,6 +1,10 @@
 #include "wsh_shell_io.h"
 #include "wsh_shell_str.h"
 
+#ifndef WSH_SHELL_ANSI_EDIT
+#define WSH_SHELL_ANSI_EDIT 0
+#endif
+
 #ifndef WSH_SHELL_MEMMOVE
 #define WSH_SHELL_MEMMOVE memmove
 #endif
@@ -103,8 +107,12 @@ static void WshShellIO_RemoveSymbol(WshShellIO_CommandLine_t* line, WshShell_Boo
     WSH_SHELL_MEMMOVE(cursor, cursor + 1, line->Len - line->CursorPos);
     line->Len--;
     if (backspace) {
+#if WSH_SHELL_ANSI_EDIT
+        WSH_SHELL_WRITE_LITERAL("\b" WSH_SHELL_ESC_DELETE_CHAR);
+#else
         WSH_SHELL_PRINT("\b" WSH_SHELL_ESC_SAVE_CURSOR WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS
                         "%s" WSH_SHELL_ESC_RESTORE_CURSOR, cursor);
+#endif
     } else {
         WSH_SHELL_WRITE_LITERAL(WSH_SHELL_ESC_DELETE_CHAR);
     }
@@ -130,7 +138,18 @@ void WshShellIO_InsertSymbol(WshShellIO_CommandLine_t* pCommandLine, WshShell_Ch
         WSH_SHELL_PUTC(starsOrChars ? '*' : ch);
         return;
     }
+#if WSH_SHELL_ANSI_EDIT
+    /* ICH shifts the suffix right without moving the cursor. Echo advances it. */
+#ifdef WSH_SHELL_WRITE
+    WshShell_Char_t insert[] = WSH_SHELL_ESC_INSERT_CHAR;
+    insert[sizeof(insert) - 1] = ch;
+    WSH_SHELL_WRITE(insert, sizeof(insert));
+#else
+    WSH_SHELL_PRINT(WSH_SHELL_ESC_INSERT_CHAR "%c", ch);
+#endif
+#else
     WSH_SHELL_PRINT(WSH_SHELL_ESC_SAVE_CURSOR WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS
                     "%s" WSH_SHELL_ESC_RESTORE_CURSOR WSH_SHELL_ESC_ARROW_RIGHT,
                     &pCommandLine->Buff[pCommandLine->CursorPos - 1]);
+#endif
 }

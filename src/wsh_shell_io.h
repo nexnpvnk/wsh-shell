@@ -81,6 +81,7 @@ static inline void WshShellIO_PutChar(WshShell_Char_t ch) {
 #define WSH_SHELL_ESC_ARROW_UP              WSH_SHELL_ESC_SEQ_START_STR "[A"
 #define WSH_SHELL_ESC_ARROW_DOWN            WSH_SHELL_ESC_SEQ_START_STR "[B"
 #define WSH_SHELL_ESC_DELETE_KEY            WSH_SHELL_ESC_SEQ_START_STR "[3~"
+#define WSH_SHELL_ESC_INSERT_CHAR           WSH_SHELL_ESC_SEQ_START_STR "[@" /**< ANSI ICH */
 #define WSH_SHELL_ESC_DELETE_CHAR           WSH_SHELL_ESC_SEQ_START_STR "[P" /**< ANSI DCH */
 ///@}
 

@@ -23,8 +23,9 @@ def test_core(tmp_path: Path, profile: str) -> None:
             "SESSION": 0,
             "OPTION_FLOAT_ENABLE": 0,
             "COMPACT_OPTIONS": 1,
+            "ANSI_EDIT": 1,
         },
-        "flat": {"SUBCOMMANDS": 0, "PS1_CUSTOM": 0, "PROMPT_WAIT": 0, "DEL_7F_FORWARD": 1},
+        "flat": {"SUBCOMMANDS": 0, "PS1_CUSTOM": 0, "PROMPT_WAIT": 0, "DEL_7F_FORWARD": 1, "ANSI_EDIT": 1},
     }
     for key, value in settings[profile].items():
         cfg, count = re.subn(
@@ -59,5 +60,7 @@ def test_core(tmp_path: Path, profile: str) -> None:
     assert result.returncode == 0, result.stderr
     assert b"History cleared" not in result.stdout
     assert b"private" not in result.stdout
+    assert (b"\x1b[@b" in result.stdout) == (profile != "default")
+    assert (b"\b\x1b[P" in result.stdout) == (profile != "default")
     assert b"*******" in result.stdout
     assert b"\x1b[P" in result.stdout and b"\x00" not in result.stdout

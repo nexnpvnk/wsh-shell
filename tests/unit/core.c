@@ -167,6 +167,8 @@ static void check_delete(WshShell_t* shell) {
     assert(line->CursorPos == 1 && !strcmp(line->Buff, "abc"));
     send(shell, "~");
     assert(line->CursorPos == 1 && line->Len == 2 && !strcmp(line->Buff, "ac"));
+    send(shell, "b\b");
+    assert(line->CursorPos == 1 && line->Len == 2 && !strcmp(line->Buff, "ac"));
     send(shell, "b\x1b[3~");
     assert(line->CursorPos == 2 && line->Len == 2 && !strcmp(line->Buff, "ab"));
     send(shell, "\x1b[D\x7f");
