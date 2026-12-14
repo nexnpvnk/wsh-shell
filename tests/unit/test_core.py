@@ -9,12 +9,14 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("profile", ["default", "mcu", "flat"])
+@pytest.mark.parametrize("profile", ["default", "mcu", "flat", "no-menu", "no-tokenize"])
 def test_core(tmp_path: Path, profile: str) -> None:
     src = Path(__file__).resolve().parents[2] / "src"
     cfg = (src / "wsh_shell_cfg_def.h").read_text(encoding="utf-8")
     settings = {
         "default": {},
+        "no-menu": {"CMD_USER_ENABLE": 0, "CMD_HISTORY_ENABLE": 0, "CMD_TOKENIZE_ENABLE": 0},
+        "no-tokenize": {"CMD_TOKENIZE_ENABLE": 0},
         "mcu": {
             "INTR_BUFF_LEN": 256,
             "HISTORY_BUFF_SIZE": 128,
@@ -61,7 +63,7 @@ def test_core(tmp_path: Path, profile: str) -> None:
     assert result.returncode == 0, result.stderr
     assert b"History cleared" not in result.stdout
     assert b"private" not in result.stdout
-    assert (b"\x1b[@b" in result.stdout) == (profile != "default")
-    assert (b"\b\x1b[P" in result.stdout) == (profile != "default")
+    assert (b"\x1b[@b" in result.stdout) == (profile in ("mcu", "flat"))
+    assert (b"\b\x1b[P" in result.stdout) == (profile in ("mcu", "flat"))
     assert b"*******" in result.stdout
     assert b"\x1b[P" in result.stdout and b"\x00" not in result.stdout

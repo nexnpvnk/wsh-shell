@@ -88,6 +88,16 @@
  * ─────────────────────────────────────────────
  */
 #define WSH_SHELL_DEF_COMMAND 1
+/* These switches only remove built-in commands, not the underlying features. */
+#ifndef WSH_SHELL_CMD_USER_ENABLE
+#define WSH_SHELL_CMD_USER_ENABLE 1
+#endif
+#ifndef WSH_SHELL_CMD_HISTORY_ENABLE
+#define WSH_SHELL_CMD_HISTORY_ENABLE 1
+#endif
+#ifndef WSH_SHELL_CMD_TOKENIZE_ENABLE
+#define WSH_SHELL_CMD_TOKENIZE_ENABLE 1
+#endif
 
 /*
  * ─────────────────────────────────────────────

@@ -3,6 +3,21 @@
 
 #if WSH_SHELL_DEF_COMMAND
 
+/* Older ports have no per-command settings. Preserve their complete menu. */
+#ifndef WSH_SHELL_CMD_USER_ENABLE
+#define WSH_SHELL_CMD_USER_ENABLE 1
+#endif
+#ifndef WSH_SHELL_CMD_HISTORY_ENABLE
+#define WSH_SHELL_CMD_HISTORY_ENABLE 1
+#endif
+#ifndef WSH_SHELL_CMD_TOKENIZE_ENABLE
+#define WSH_SHELL_CMD_TOKENIZE_ENABLE 1
+#endif
+#define WSH_SHELL_HAS_HISTORY_CMD (WSH_SHELL_HISTORY && WSH_SHELL_CMD_HISTORY_ENABLE)
+#define WSH_SHELL_HAS_TOKENIZE_CMD (WSH_SHELL_INTERACTIVE_MODE && WSH_SHELL_CMD_TOKENIZE_ENABLE)
+#define WSH_SHELL_HAS_SUBCMDS \
+    (WSH_SHELL_SUBCOMMANDS && (WSH_SHELL_CMD_USER_ENABLE || WSH_SHELL_HAS_HISTORY_CMD || WSH_SHELL_HAS_TOKENIZE_CMD))
+
 #define X_ENTRY(name, value) value,
 static const WSH_SHELL_CMD_GROUP_t WshShell_CmdGroups[] = {WSH_SHELL_CMD_GROUP_LIST};
 #undef X_ENTRY
@@ -21,14 +36,14 @@ static const WSH_SHELL_CMD_GROUP_t WshShell_CmdGroups[] = {WSH_SHELL_CMD_GROUP_L
  * Flat fallback flags injected when WSH_SHELL_SUBCOMMANDS=0.
  * With subcommands on, these are superseded by the subcommand tree.
  */
-#if WSH_SHELL_SUBCOMMANDS
-#define WSH_SHELL_CMD_DEF_OPT_USER_SLOT()
-#define WSH_SHELL_CMD_DEF_OPT_HIST_SLOT()
-#else
+#if !WSH_SHELL_SUBCOMMANDS && WSH_SHELL_CMD_USER_ENABLE
 #define WSH_SHELL_CMD_DEF_OPT_USER_SLOT() \
     X_CMD_ENTRY(WSH_SHELL_DEF_OPT_USER,   \
                 WSH_SHELL_OPT_WO_PARAM(WSH_SHELL_OPT_ACCESS_READ, "-u", "--user", "Get info about users"))
-#if WSH_SHELL_HISTORY
+#else
+#define WSH_SHELL_CMD_DEF_OPT_USER_SLOT()
+#endif
+#if !WSH_SHELL_SUBCOMMANDS && WSH_SHELL_HAS_HISTORY_CMD
 #define WSH_SHELL_CMD_DEF_OPT_HIST_SLOT()                                                                        \
     X_CMD_ENTRY(WSH_SHELL_DEF_OPT_HISTPRINT,                                                                     \
                 WSH_SHELL_OPT_WO_PARAM(WSH_SHELL_OPT_ACCESS_READ, "-g", "--histprint", "Print command history")) \
@@ -36,7 +51,6 @@ static const WSH_SHELL_CMD_GROUP_t WshShell_CmdGroups[] = {WSH_SHELL_CMD_GROUP_L
                 WSH_SHELL_OPT_WO_PARAM(WSH_SHELL_OPT_ACCESS_WRITE, "-r", "--histrst", "Clear command history"))
 #else
 #define WSH_SHELL_CMD_DEF_OPT_HIST_SLOT()
-#endif
 #endif
 
 /*
@@ -82,9 +96,8 @@ typedef enum {
 static const WshShellOption_t WshShell_OptArr[] = {WSH_SHELL_CMD_DEF_OPT_TABLE()};
 #undef X_CMD_ENTRY
 
-/* Shared helpers — used by the -u flat flag (no subcommands) and by wsh user
- * subcommand handlers (subcommands enabled). Defined unconditionally so both
- * paths can call them without duplication. */
+#if WSH_SHELL_CMD_USER_ENABLE
+/* Shared by the flat -u flag and the user subcommands. */
 static void WshShellDef_PrintUserRow(const WshShellUser_t* pcUser) {
     WshShell_Char_t groupRow[WSH_SHELL_CMD_GROUP_COUNT + 1];
     WshShellStr_GroupBitsToStr(pcUser->Groups, WSH_SHELL_CMD_GROUP_COUNT, groupRow);
@@ -101,8 +114,10 @@ static void WshShellDef_PrintUserHead(void) {
                     "Login", (int)WSH_SHELL_CMD_GROUP_COUNT + 3, "Groups", "Rights");
 }
 
-#if WSH_SHELL_SUBCOMMANDS
+#endif
 
+#if WSH_SHELL_HAS_SUBCMDS
+#if WSH_SHELL_CMD_USER_ENABLE
 static const WshShell_Char_t* const WshShellDefUserListFmtVals[] = {"table", "short"};
 static const WshShellOptionEnum_t WshShellDefUserListFmt         = {
     WshShellDefUserListFmtVals,
@@ -347,7 +362,9 @@ static const WshShellCmd_t WshShellDefUserCmd = {
     .SubCmdNum = WSH_SHELL_ARR_LEN(WshShellDefUserSubCmds),
 };
 
-#if WSH_SHELL_HISTORY
+#endif /* WSH_SHELL_CMD_USER_ENABLE */
+
+#if WSH_SHELL_HAS_HISTORY_CMD
 /* clang-format off */
 #define WSH_SHELL_CMD_HIST_LIST_OPT_TABLE() \
     X_CMD_ENTRY(HIST_LIST_OPT_DEF,    WSH_SHELL_OPT_NO(WSH_SHELL_OPT_ACCESS_READ, "Print command history")) \
@@ -505,9 +522,9 @@ static const WshShellCmd_t WshShellDefHistCmd = {
     .SubCmdNum = WSH_SHELL_ARR_LEN(WshShellDefHistSubCmds),
 };
 
-#endif /* WSH_SHELL_HISTORY */
+#endif /* WSH_SHELL_HAS_HISTORY_CMD */
 
-#if WSH_SHELL_INTERACTIVE_MODE
+#if WSH_SHELL_HAS_TOKENIZE_CMD
 
 static void WshShellCmdDef_TokenizeCallback(WshShellIO_CommandLine_t* pInter) {
     /* The shell has saved history and clears the line when this callback returns. */
@@ -575,19 +592,21 @@ static const WshShellCmd_t WshShellDefTokenizeCmd = {
     .Handler = WshShellCmdDef_Tokenize,
 };
 
-#endif /* WSH_SHELL_INTERACTIVE_MODE */
+#endif /* WSH_SHELL_HAS_TOKENIZE_CMD */
 
 static const WshShellCmd_t* const WshShellDefSubCmds[] = {
+#if WSH_SHELL_CMD_USER_ENABLE
     &WshShellDefUserCmd,
-#if WSH_SHELL_HISTORY
+#endif
+#if WSH_SHELL_HAS_HISTORY_CMD
     &WshShellDefHistCmd,
 #endif
-#if WSH_SHELL_INTERACTIVE_MODE
+#if WSH_SHELL_HAS_TOKENIZE_CMD
     &WshShellDefTokenizeCmd,
 #endif
 };
 
-#endif /* WSH_SHELL_SUBCOMMANDS */
+#endif /* WSH_SHELL_HAS_SUBCMDS */
 
 static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell_Size_t argc,
                                             const WshShell_Char_t* pArgv[], void* pShellCtx) {
@@ -599,7 +618,7 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell
     WshShell_Bool_t keepRequested = false;
     WshShell_U32_t reboots        = 0;
 #endif
-#if WSH_SHELL_HISTORY && !WSH_SHELL_SUBCOMMANDS
+#if WSH_SHELL_HAS_HISTORY_CMD && !WSH_SHELL_SUBCOMMANDS
     WshShell_Bool_t clearRequested = false;
 #endif
 
@@ -647,6 +666,7 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell
             } break;
 
 #if !WSH_SHELL_SUBCOMMANDS
+#if WSH_SHELL_CMD_USER_ENABLE
             case WSH_SHELL_DEF_OPT_USER: {
                 WSH_SHELL_PRINT("Registered users:\r\n");
                 WshShellDef_PrintUserHead();
@@ -658,7 +678,8 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell
                 }
             } break;
 
-#if WSH_SHELL_HISTORY
+#endif
+#if WSH_SHELL_HAS_HISTORY_CMD
             case WSH_SHELL_DEF_OPT_HISTPRINT:
                 WshShellHistory_Print(&pParentShell->HistoryIO);
                 break;
@@ -666,7 +687,7 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell
             case WSH_SHELL_DEF_OPT_HISTRST:
                 clearRequested = true;
                 break;
-#endif /* WSH_SHELL_HISTORY */
+#endif /* WSH_SHELL_HAS_HISTORY_CMD */
 #endif /* !WSH_SHELL_SUBCOMMANDS */
 
             case WSH_SHELL_DEF_OPT_CLS: {
@@ -717,7 +738,7 @@ static WSH_SHELL_RET_STATE_t WshShellCmdDef(const WshShellCmd_t* pcCmd, WshShell
             WSH_SHELL_PRINT("Session keep cleared\r\n");
     }
 #endif
-#if WSH_SHELL_HISTORY && !WSH_SHELL_SUBCOMMANDS
+#if WSH_SHELL_HAS_HISTORY_CMD && !WSH_SHELL_SUBCOMMANDS
     if (clearRequested) {
         WshShellHistory_Flush(&pParentShell->HistoryIO);
         WSH_SHELL_PRINT_SYS("History cleared\r\n");
@@ -733,7 +754,7 @@ static const WshShellCmd_t WshShellDefCmd = {
     .Options = WshShell_OptArr,
     .OptNum  = WSH_SHELL_ARR_LEN(WshShell_OptArr),
     .Handler = WshShellCmdDef,
-#if WSH_SHELL_SUBCOMMANDS
+#if WSH_SHELL_HAS_SUBCMDS
     .SubCmds   = WshShellDefSubCmds,
     .SubCmdNum = WSH_SHELL_ARR_LEN(WshShellDefSubCmds),
 #endif

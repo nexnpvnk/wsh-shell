@@ -3,6 +3,7 @@
 #undef NDEBUG
 #endif
 #include "wsh_shell.h"
+#include "wsh_shell_cmd_def.h"
 #include <assert.h>
 
 static WshShellHistory_t storage;
@@ -241,9 +242,19 @@ static void check_shell(void) {
     send(&shell, "\rrun a b c d e f g h i j k l m n o p\r");
     assert(calls == 2);
 #if WSH_SHELL_SUBCOMMANDS
+    const WshShellCmd_t* root = WshShellDefCmd_GetPtr();
+    assert(root->SubCmdNum == WSH_SHELL_CMD_USER_ENABLE + WSH_SHELL_CMD_HISTORY_ENABLE + WSH_SHELL_CMD_TOKENIZE_ENABLE);
+#if WSH_SHELL_CMD_HISTORY_ENABLE
     send(&shell, "wsh history clear\r");
+#else
+    send(&shell, "wsh --ping\r");
+#endif
+#if WSH_SHELL_CMD_USER_ENABLE
     send(&shell, "wsh user list --format sh\t");
     assert(!strcmp(shell.CommandLine.Buff, "wsh user list --format short "));
+#else
+    send(&shell, "wsh -h\r");
+#endif
 #else
     send(&shell, "wsh --histrst\r");
     send(&shell, "wsh -p --cl\t");
