@@ -31,6 +31,10 @@ def test_core(tmp_path: Path, profile: str) -> None:
             rf"^(#define\s+WSH_SHELL_{key}\s+)\d+", rf"\g<1>{value}", cfg, flags=re.MULTILINE
         )
         assert count == 1
+    if profile == "mcu":
+        cfg += "\n#define WSH_SHELL_WRITE(p, n) fwrite((p), 1, (n), stdout)\n"
+    if profile == "flat":
+        cfg += "\n#define WSH_SHELL_PUTC(c) putchar(c)\n"
     (tmp_path / "wsh_shell_cfg.h").write_text(cfg, encoding="utf-8")
     exe = tmp_path / ("core.exe" if os.name == "nt" else "core")
     subprocess.run(
@@ -55,3 +59,5 @@ def test_core(tmp_path: Path, profile: str) -> None:
     assert result.returncode == 0, result.stderr
     assert b"History cleared" not in result.stdout
     assert b"private" not in result.stdout
+    assert b"*******" in result.stdout
+    assert b"\x1b[P" in result.stdout and b"\x00" not in result.stdout

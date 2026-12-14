@@ -54,7 +54,7 @@ WSH_SHELL_RET_STATE_t WshShellPromptWait_Handle(WshShellPromptWait_t* pWait, Wsh
             if (pWait->RejectedNum < WSH_SHELL_PROMPT_WAIT_HINT_RETRIES)
                 pWait->RejectedNum++;
 
-            WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+            WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
         }
 
         return res == true ? WSH_SHELL_RET_STATE_SUCCESS : WSH_SHELL_RET_STATE_ERR_BUSY;

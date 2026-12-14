@@ -155,6 +155,10 @@ typedef enum { WSH_SHELL_CMD_GROUP_LIST } WSH_SHELL_CMD_GROUP_t;
  * Print helper macro
  * ───────────────────────────────────────────── 
  */
+/* Optional direct output to the same sink, preserving order with PRINT.
+ * #define WSH_SHELL_PUTC(ch)         port_putc(ch)
+ * #define WSH_SHELL_WRITE(data, len) port_write((data), (len))
+ * WRITE alone also supplies the single-byte path. */
 #ifndef WSH_SHELL_PRINT
 #define WSH_SHELL_PRINT(_f_, ...)   \
     do {                            \

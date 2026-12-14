@@ -25,6 +25,26 @@
 extern "C" {
 #endif
 
+/* Optional port hooks must use the same ordered sink as PRINT. WRITE must
+ * consume exactly len bytes synchronously (the buffer can be on the stack).
+ * Preserve the original output and flush policy on unmodified ports. */
+#ifndef WSH_SHELL_PUTC
+#ifdef WSH_SHELL_WRITE
+static inline void WshShellIO_PutChar(WshShell_Char_t ch) {
+    WSH_SHELL_WRITE(&ch, 1);
+}
+#define WSH_SHELL_PUTC(ch) WshShellIO_PutChar(ch)
+#else
+#define WSH_SHELL_PUTC(ch) WSH_SHELL_PRINT("%c", (ch))
+#endif
+#endif
+
+#ifdef WSH_SHELL_WRITE
+#define WSH_SHELL_WRITE_LITERAL(text) WSH_SHELL_WRITE((text), sizeof(text) - 1)
+#else
+#define WSH_SHELL_WRITE_LITERAL(text) WSH_SHELL_PRINT(text)
+#endif
+
 /** @name Control characters */
 ///@{
 #define WSH_SHELL_SYM_BACKSPACE '\b' /**< Backspace character */

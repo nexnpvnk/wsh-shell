@@ -61,7 +61,7 @@ WSH_SHELL_RET_STATE_t WshShell_Init(WshShell_t* pShell, const WshShell_Char_t* p
     const WshShell_Char_t* pcBuildType = "release";
 #endif
 
-    WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+    WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
     WSH_SHELL_PRINT(WSH_SHELL_COLOR_PURPLE);
     WSH_SHELL_PRINT("%s", pcCustomHeader ? pcCustomHeader : WSH_SHELL_HEADER);
     WSH_SHELL_PRINT_SYS("Serial shell service started on [%s] device\r\n", pShell->DeviceName);
@@ -91,7 +91,7 @@ WshShell_Bool_t WshShell_Auth(WshShell_t* pShell, const WshShell_Char_t* pcLogin
     };
     WshShell_GeneratePS1(pShell->PS1, &data);
     pShell->ExtCallbacks.Auth(NULL);
-    WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+    WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
     return true;
 }
 
@@ -128,7 +128,7 @@ void WshShell_DeAuth(WshShell_t* pShell, const WshShell_Char_t* pcReason) {
 #endif
     pShell->ExtCallbacks.DeAuth(NULL);
 
-    WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+    WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
     WSH_SHELL_PRINT_SYS("Shell deAuthed by `%s`!\r\n", pcReason);
     WSH_SHELL_PRINT_SYS(WSH_SHELL_PRESS_ENTER_TO_LOG_IN_STR "\r\n");
 
@@ -249,10 +249,10 @@ static void WshShell_AuthHandler(WshShell_t* pShell) {
         if (len <= WSH_SHELL_LOGIN_LEN)
             WSH_SHELL_MEMCPY(pShell->TmpAuth.Login, pShell->CommandLine.Buff, len + 1);
         else
-            WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+            WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
     } else {
         if (!WshShell_Auth(pShell, pShell->TmpAuth.Login, pShell->TmpAuth.Pass))
-            WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+            WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
         WshShellMisc_Erase(&pShell->TmpAuth, sizeof(pShell->TmpAuth));
     }
     WshShellIO_ClearInterBuff(&pShell->CommandLine);
@@ -458,7 +458,7 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
                 break;
 
             if (pShell->CommandLine.CursorPos != pShell->CommandLine.Len) {
-                WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+                WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
                 break;
             }
             if (WshShellAutocomplete_Try(pShell->CommandLine.Buff, pShell->CommandLine.Len, &(pShell->Commands))) {
@@ -475,7 +475,7 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
 
         default:
             if (!WshShellStr_IsPrintableAscii(symbol)) {
-                WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+                WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
                 return;
             }
 
@@ -483,7 +483,7 @@ static void WshShell_SymbolHandler(WshShell_t* pShell, const WshShell_Char_t sym
             WshShell_Bool_t password = !pShell->CurrUser && !WSH_SHELL_TMP_LOGIN_IS_EMPTY(pShell);
             if (len >= sizeof(pShell->CommandLine.Buff) - 1 || (password && len >= WSH_SHELL_PASS_LEN)) {
                 pShell->InputOverflow = true;
-                WSH_SHELL_PRINT("%c", WSH_SHELL_SYM_SOUND);
+                WSH_SHELL_PUTC(WSH_SHELL_SYM_SOUND);
                 return;
             }
             /* Integrators may redraw CommandLine when asynchronous logs arrive.
