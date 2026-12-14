@@ -47,6 +47,10 @@
  */
 #define WSH_SHELL_HISTORY           1
 #define WSH_SHELL_HISTORY_BUFF_SIZE 256
+/* Per-shell volatile ring. Ignores storage callbacks, clears on init/logout. */
+#ifndef WSH_SHELL_HISTORY_RAM_ONLY
+#define WSH_SHELL_HISTORY_RAM_ONLY 0
+#endif
 
 /* 
  * ─────────────────────────────────────────────

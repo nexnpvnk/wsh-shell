@@ -28,6 +28,7 @@ static const WshShellUser_t Shell_UserTable[] = {
     },
 };
 
+#if !WSH_SHELL_HISTORY_RAM_ONLY
 static WshShellHistory_t Shell_HistoryStorage;
 
 static WshShellHistory_t WshShellHistory_Read(void) {
@@ -37,6 +38,7 @@ static WshShellHistory_t WshShellHistory_Read(void) {
 static void WshShellHistory_Write(WshShellHistory_t history) {
     memcpy((void*)&Shell_HistoryStorage, (void*)&history, sizeof(WshShellHistory_t));
 }
+#endif
 
 /*
  * On a microcontroller the session descriptor lives in a no-init RAM region that
@@ -214,7 +216,11 @@ bool Shell_Init(const char* pcHostName, const char* pcLogin, const char* pcPass,
         return false;
     }
 
+#if WSH_SHELL_HISTORY_RAM_ONLY
+    WshShellHistory_Init(&Shell.HistoryIO, NULL, NULL);
+#else
     WshShellHistory_Init(&Shell.HistoryIO, WshShellHistory_Read, WshShellHistory_Write);
+#endif
     WshShellSession_Init(&Shell.SessionIO, Shell_SessionRead, Shell_SessionWrite);
 
     if (WshShellCmd_Attach(&Shell.Commands, Shell_CmdTable, WSH_SHELL_ARR_LEN(Shell_CmdTable)) !=

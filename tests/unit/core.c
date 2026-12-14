@@ -65,12 +65,25 @@ static void check_history(void) {
     assert(WshShellHistory_GetNextCmd(&io, out, sizeof(out)) == 2 && !strcmp(out, "ab"));
     reads = 0;
     WshShellHistory_Print(&io);
-    assert(reads == 1);
+    assert(reads == !WSH_SHELL_HISTORY_RAM_ONLY);
+    assert(WshShellHistory_GetTokenNum(&io) == 2);
+    assert(WshShellHistory_GetTokenByIndex(&io, out, sizeof(out), 0) == 2);
+    assert(WshShellHistory_GetPrevCmd(&io, out, sizeof(out)) == 4 && !strcmp(out, "abcd"));
     WshShellHistory_SaveCmd(&io, "next", 4);
     assert(WshShellHistory_GetPrevCmd(&io, out, sizeof(out)) == 4 && !strcmp(out, "next"));
+#if WSH_SHELL_HISTORY_RAM_ONLY
+    assert(!writes && !reads);
+    WshShellHistoryIO_t other;
+    WshShellHistory_Init(&other, NULL, NULL);
+    assert(!WshShellHistory_GetTokenNum(&other));
+    assert(WshShellHistory_GetTokenNum(&io) == 3);
+    io.Data.HeadIdx = sizeof(io.Data.StorageBuff);
+#else
     storage.Data.HeadIdx = sizeof(storage.Data.StorageBuff);
+#endif
     assert(!WshShellHistory_GetTokenNum(&io));
     WshShellHistory_Flush(&io);
+    assert(!WshShellHistory_GetTokenNum(&io));
 }
 
 static void check_values(void) {
@@ -254,6 +267,7 @@ static void check_shell(void) {
 #endif
     send(&shell, "wsh --deauth --ping\r");
     assert(!shell.CurrUser && !shell.CommandLine.Len && !shell.Interact.Handler);
+    assert(!WshShellHistory_GetTokenNum(&shell.HistoryIO));
 }
 
 int main(void) {

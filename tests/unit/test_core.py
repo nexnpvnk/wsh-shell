@@ -24,6 +24,7 @@ def test_core(tmp_path: Path, profile: str) -> None:
             "OPTION_FLOAT_ENABLE": 0,
             "COMPACT_OPTIONS": 1,
             "ANSI_EDIT": 1,
+            "HISTORY_RAM_ONLY": 1,
         },
         "flat": {"SUBCOMMANDS": 0, "PS1_CUSTOM": 0, "PROMPT_WAIT": 0, "DEL_7F_FORWARD": 1, "ANSI_EDIT": 1},
     }

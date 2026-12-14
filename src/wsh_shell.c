@@ -120,8 +120,7 @@ void WshShell_DeAuth(WshShell_t* pShell, const WshShell_Char_t* pcReason) {
     WshShell_ResetInput(pShell);
     pShell->Interact = (WshShellInteract_t){0};
     pShell->PS1[0]   = '\0';
-    if (pShell->HistoryIO.Write)
-        WshShellHistory_Flush(&pShell->HistoryIO);
+    WshShellHistory_Flush(&pShell->HistoryIO);
 #if WSH_SHELL_SESSION
     if (pShell->SessionIO.Write && !WshShell_SessionArm(pShell, 0))
         WSH_SHELL_PRINT_ERR("Session clear failed\r\n");

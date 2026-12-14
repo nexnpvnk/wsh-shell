@@ -13,6 +13,10 @@
 #define __WSH_SHELL_HISTORY_H
 
 #include "wsh_shell_cfg.h"
+
+#ifndef WSH_SHELL_HISTORY_RAM_ONLY
+#define WSH_SHELL_HISTORY_RAM_ONLY 0
+#endif
 #include "wsh_shell_misc.h"
 #include "wsh_shell_str.h"
 #include "wsh_shell_types.h"
@@ -71,8 +75,12 @@ typedef void (*WshShellHistory_WriteHandler_t)(WshShellHistory_t);
  * read/write responsibilities to external code (e.g., flash drivers, NVM emulation).
  */
 typedef struct {
+#if WSH_SHELL_HISTORY && WSH_SHELL_HISTORY_RAM_ONLY
+    WshShellHistory_Data_t Data; /**< Private to this shell. No external storage or checksum. */
+#else
     WshShellHistory_ReadHandler_t Read;   /**< Callback for loading saved history. */
     WshShellHistory_WriteHandler_t Write; /**< Callback for saving current history. */
+#endif
 } WshShellHistoryIO_t;
 
 #if WSH_SHELL_HISTORY && WSH_SHELL_DEF_COMMAND
@@ -84,7 +92,8 @@ void WshShellHistory_Print(WshShellHistoryIO_t* pHistIO);
  * @brief Initialize the shell history system with custom I/O functions.
  * 
  * This function sets up the internal history system and loads existing history
- * using the provided read/write callbacks.
+ * using the provided read/write callbacks. In RAM-only mode both arguments
+ * are ignored (pass NULL) and initialization starts with an empty ring.
  * 
  * @param[in,out] pHistIO Pointer to the I/O structure used for read/write access.
  * @param[in]     readFn  Callback to read saved history data.
