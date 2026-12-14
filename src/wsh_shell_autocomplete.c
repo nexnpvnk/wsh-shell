@@ -8,8 +8,9 @@
  * subcommand name would be the next valid token (top-level cmd fully typed,
  * subcommand exact-match, or a flag's value just consumed).
  */
-static void WshShellAutocomplete_PrintOptsAndSubcmds(const WshShell_Char_t* pcSysMsgShift, const WshShellCmd_t* pcCmd) {
-    WSH_SHELL_PRINT_SYS("%s /autocomplete flags found: ", pcSysMsgShift);
+static void WshShellAutocomplete_PrintOptsAndSubcmds(const WshShell_Char_t* pad, int width,
+                                                     const WshShellCmd_t* pcCmd) {
+    WSH_SHELL_PRINT_SYS("%.*s /autocomplete flags found: ", width, pad);
 
     WshShell_Bool_t anyFound = false;
 
@@ -126,23 +127,34 @@ static WshShell_Char_t* WshShellAutocomplete_Scan(WshShell_Char_t* line, const W
     return remaining && !*values ? NULL : line;
 }
 
+/* With LTO, keep the parser and completion workspaces off the stack of
+ * every keypress. The callback-backed history profile has a different peak. */
+#if defined(__GNUC__) && WSH_SHELL_COMPACT_STATE && WSH_SHELL_HISTORY_RAM_ONLY
+__attribute__((noinline))
+#endif
 WshShell_Bool_t WshShellAutocomplete_Try(WshShell_Char_t* pInBuff, WshShell_Size_t inBuffLen,
                                          const WshShellCmd_Table_t* pcShellCommands) {
     if (!pInBuff || !pcShellCommands || inBuffLen >= WSH_SHELL_INTR_BUFF_LEN ||
         WSH_SHELL_STRNLEN(pInBuff, inBuffLen + 1) != inBuffLen)
         return false;
 
-    WshShell_Char_t pad[WSH_SHELL_AUTOCOMPLETE_PAD_LEN + 1];
+    /* The common dot leader lives in Flash. Custom leaders retain the
+     * configured character and width, including zero padding. */
     WshShell_Size_t n = inBuffLen < WSH_SHELL_AUTOCOMPLETE_PAD_LEN ? WSH_SHELL_AUTOCOMPLETE_PAD_LEN - inBuffLen : 0;
+#if WSH_SHELL_AUTOCOMPLETE_PAD_SYM == '.' && WSH_SHELL_AUTOCOMPLETE_PAD_LEN <= 32
+    static const char pad[] = " ...............................";
+#else
+    WshShell_Char_t pad[WSH_SHELL_AUTOCOMPLETE_PAD_LEN + 1];
     WSH_SHELL_MEMSET(pad, WSH_SHELL_AUTOCOMPLETE_PAD_SYM, n);
     pad[0] = ' ';
     pad[n] = '\0';
+#endif
 
     const WshShellCmd_t* cmd           = NULL;
     const WshShellOptionEnum_t* values = NULL;
     WshShell_Char_t* token             = WshShellAutocomplete_Scan(pInBuff, pcShellCommands, &cmd, &values);
     if (!token) {
-        WSH_SHELL_PRINT_SYS("%s /autocomplete: no matches\r\n", pad);
+        WSH_SHELL_PRINT_SYS("%.*s /autocomplete: no matches\r\n", (int)n, pad);
         return false;
     }
 
@@ -189,11 +201,11 @@ WshShell_Bool_t WshShellAutocomplete_Try(WshShell_Char_t* pInBuff, WshShell_Size
     }
 
     if (exact) {
-        WshShellAutocomplete_PrintOptsAndSubcmds(pad, exact);
+        WshShellAutocomplete_PrintOptsAndSubcmds(pad, (int)n, exact);
         return false;
     }
     if (!matches.Count) {
-        WSH_SHELL_PRINT_SYS("%s /autocomplete: no matches\r\n", pad);
+        WSH_SHELL_PRINT_SYS("%.*s /autocomplete: no matches\r\n", (int)n, pad);
         return false;
     }
     if (matches.Count == 1 || matches.Common > len) {
@@ -209,7 +221,7 @@ WshShell_Bool_t WshShellAutocomplete_Try(WshShell_Char_t* pInBuff, WshShell_Size
         return true;
     }
 
-    WSH_SHELL_PRINT_SYS("%s /autocomplete %s: ", pad, values ? "values" : "matches");
+    WSH_SHELL_PRINT_SYS("%.*s /autocomplete %s: ", (int)n, pad, values ? "values" : "matches");
     for (WshShell_Size_t i = 0; i < matches.Count && i < WSH_SHELL_ARR_LEN(matches.Names); i++)
         WSH_SHELL_PRINT("[%s] ", matches.Names[i]);
     WSH_SHELL_PRINT("%s\r\n", matches.Count > WSH_SHELL_ARR_LEN(matches.Names) ? "..." : "");

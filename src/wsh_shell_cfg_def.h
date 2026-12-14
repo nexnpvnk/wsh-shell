@@ -215,6 +215,12 @@ typedef enum { WSH_SHELL_CMD_GROUP_LIST } WSH_SHELL_CMD_GROUP_t;
 #define WSH_SHELL_INTR_BUFF_LEN         64  // Interactive input buffer
 #define WSH_SHELL_ESC_BUFF_LEN          8   // Escape sequence buffer
 
+/* Clear just the occupied part after normal commands. Authentication,
+ * cancellation, interactive callbacks and explicit clears still wipe all bytes. */
+#ifndef WSH_SHELL_CLEAR_USED_ONLY
+#define WSH_SHELL_CLEAR_USED_ONLY 0
+#endif
+
 /* Use ICH/DCH only for terminals supporting single-row ANSI editing. */
 #ifndef WSH_SHELL_ANSI_EDIT
 #define WSH_SHELL_ANSI_EDIT 0

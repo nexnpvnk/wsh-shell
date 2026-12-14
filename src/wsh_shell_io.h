@@ -45,6 +45,10 @@ static inline void WshShellIO_PutChar(WshShell_Char_t ch) {
 #define WSH_SHELL_WRITE_LITERAL(text) WSH_SHELL_PRINT(text)
 #endif
 
+#ifndef WSH_SHELL_CLEAR_USED_ONLY
+#define WSH_SHELL_CLEAR_USED_ONLY 0
+#endif
+
 #ifndef WSH_SHELL_COMPACT_STATE
 #define WSH_SHELL_COMPACT_STATE 0
 #endif

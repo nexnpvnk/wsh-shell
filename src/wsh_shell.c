@@ -257,6 +257,11 @@ static void WshShell_AuthHandler(WshShell_t* pShell) {
     WshShellIO_ClearInterBuff(&pShell->CommandLine);
 }
 
+/* With LTO, keep the parser and completion workspaces off the stack of
+ * every keypress. The callback-backed history profile has a different peak. */
+#if defined(__GNUC__) && WSH_SHELL_COMPACT_STATE && WSH_SHELL_HISTORY_RAM_ONLY
+__attribute__((noinline))
+#endif
 static void WshShell_StringHandler(WshShell_t* pShell) {
     /* Keep the display buffer intact for callbacks and asynchronous redraws. */
     WshShell_Char_t copy[WSH_SHELL_INTR_BUFF_LEN];
@@ -394,7 +399,17 @@ static void WshShell_StringHandler(WshShell_t* pShell) {
         }
     }
 
-    WshShellIO_ClearInterBuff(&(pShell->CommandLine));
+#if WSH_SHELL_CLEAR_USED_ONLY
+    /* Ordinary command handlers receive a tokenized copy. Clear the display
+     * bytes too, but do not write the unused tail on every short command. */
+    WshShellIO_CommandLine_t* lineToClear = &pShell->CommandLine;
+    WshShell_Size_t used = lineToClear->Len;
+    WSH_SHELL_MEMSET(lineToClear->Buff, 0, used < sizeof(lineToClear->Buff) ? used + 1 : sizeof(lineToClear->Buff));
+    lineToClear->Len       = 0;
+    lineToClear->CursorPos = 0;
+#else
+    WshShellIO_ClearInterBuff(&pShell->CommandLine);
+#endif
     WSH_SHELL_PRINT("\r\n");
 }
 

@@ -76,6 +76,7 @@ nav:
       - Initial Requirements: dev/initial-requirements.md
       - Architecture: dev/architecture.md
       - Build Instructions: dev/build.md
+      - Cortex-M0 Tuning: dev/cortex-m0.md
       - ToDo: dev/todo.md
   - Usage:
       - Python Adapter: usage/python-adapter.md

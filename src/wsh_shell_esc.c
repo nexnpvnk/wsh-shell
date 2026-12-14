@@ -63,17 +63,6 @@ static void WshShellEsc_ArrowLeft(WshShellHistoryIO_t* pHistIO, WshShellIO_Comma
     }
 }
 
-static void WshShellEsc_Delete(WshShellHistoryIO_t* pHistIO, WshShellIO_CommandLine_t* line) {
-    (void)pHistIO;
-    WshShellIO_RemoveRightSymbol(line);
-}
-
-static const WshShellEsc_Action_t WshShellEsc_SeqHandlers[] = {
-    {WSH_SHELL_ESC_ARROW_UP, WshShellEsc_ArrowUp},           {WSH_SHELL_ESC_ARROW_DOWN, WshShellEsc_ArrowDown},
-    {WSH_SHELL_ESC_ARROW_LEFT, WshShellEsc_ArrowLeft},       {WSH_SHELL_ESC_ARROW_RIGHT, WshShellEsc_ArrowRight},
-    {WSH_SHELL_ESC_DELETE_KEY, WshShellEsc_Delete},
-};
-
 void WshShellEsc_Handler(WshShellHistoryIO_t* pHistIO, WshShellIO_CommandLine_t* pCommandLine,
                          WshShellEsc_Storage_t* pEscStorage, const WshShell_Char_t symbol) {
     if (!pCommandLine || !pEscStorage || !pEscStorage->Cnt)
@@ -95,14 +84,31 @@ void WshShellEsc_Handler(WshShellHistoryIO_t* pHistIO, WshShellIO_CommandLine_t*
     }
 
     pEscStorage->Cnt = 0;
-    if (!pHistIO || count >= sizeof(pEscStorage->Buff))
+    /* Only plain CSI arrows and CSI 3 ~ are editable. A parameterized or
+     * overlong sequence must never execute its final byte as a plain key. */
+    if (!pHistIO || count >= sizeof(pEscStorage->Buff) || count < 2 || pEscStorage->Buff[1] != '[')
         return;
-    for (WshShell_Size_t i = 0; i < WSH_SHELL_ARR_LEN(WshShellEsc_SeqHandlers); i++) {
-        const WshShell_Char_t* seq = WshShellEsc_SeqHandlers[i].Sequence;
-        if (WSH_SHELL_STRLEN(seq) == count + 1 && WSH_SHELL_MEMCMP(seq, pEscStorage->Buff, count + 1) == 0) {
-            WshShellEsc_SeqHandlers[i].Handler(pHistIO, pCommandLine);
-            return;
-        }
+    if (count == 3 && symbol == '~' && pEscStorage->Buff[2] == '3') {
+        WshShellIO_RemoveRightSymbol(pCommandLine);
+        return;
+    }
+    if (count != 2)
+        return;
+    switch (symbol) {
+        case 'A':
+            WshShellEsc_ArrowUp(pHistIO, pCommandLine);
+            break;
+        case 'B':
+            WshShellEsc_ArrowDown(pHistIO, pCommandLine);
+            break;
+        case 'C':
+            WshShellEsc_ArrowRight(pHistIO, pCommandLine);
+            break;
+        case 'D':
+            WshShellEsc_ArrowLeft(pHistIO, pCommandLine);
+            break;
+        default:
+            break;
     }
 }
 

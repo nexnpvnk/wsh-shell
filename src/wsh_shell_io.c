@@ -48,16 +48,17 @@ void WshShellIO_ClearInterBuff(WshShellIO_CommandLine_t* pCommandLine) {
     if (!pCommandLine)
         return;
 
-    WSH_SHELL_MEMSET((void*)pCommandLine->Buff, 0, sizeof(WshShell_Char_t) * WSH_SHELL_INTR_BUFF_LEN);
+    WSH_SHELL_MEMSET(pCommandLine->Buff, 0, sizeof(pCommandLine->Buff));
     pCommandLine->Len       = 0;
     pCommandLine->CursorPos = 0;
 }
 
-void WshShellIO_WriteToInterBuff(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t symbol) {
+/* Validate once for both the public write-only API and interactive echo. */
+static WshShell_Bool_t WshShellIO_TryWrite(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t symbol) {
     WSH_SHELL_ASSERT(pCommandLine);
     if (!pCommandLine || pCommandLine->CursorPos > pCommandLine->Len ||
         pCommandLine->Len >= sizeof(pCommandLine->Buff) - 1)
-        return;
+        return false;
 
     WshShell_Char_t* cursor = pCommandLine->Buff + pCommandLine->CursorPos;
     if (pCommandLine->CursorPos < pCommandLine->Len)
@@ -65,6 +66,11 @@ void WshShellIO_WriteToInterBuff(WshShellIO_CommandLine_t* pCommandLine, WshShel
     *cursor = symbol;
     pCommandLine->CursorPos++;
     pCommandLine->Buff[++pCommandLine->Len] = '\0';
+    return true;
+}
+
+void WshShellIO_WriteToInterBuff(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t symbol) {
+    (void)WshShellIO_TryWrite(pCommandLine, symbol);
 }
 
 void WshShellIO_PrintInterBuff(const WshShellIO_CommandLine_t* pcCommandLine) {
@@ -83,9 +89,17 @@ void WshShellIO_RefreshConsoleFromInterBuff(WshShellIO_CommandLine_t* pCommandLi
     if (pCommandLine->CursorPos)
         WSH_SHELL_PRINT(WSH_SHELL_ESC_SEQ_START_STR "[%uD", (unsigned)pCommandLine->CursorPos);
     WSH_SHELL_WRITE_LITERAL(WSH_SHELL_ESC_CLEAR_RIGHT_FROM_CURS);
+#if WSH_SHELL_CLEAR_USED_ONLY
+    /* A shorter recall may leave part of the old line beyond the new NUL. */
+    WshShell_Size_t oldLen = pCommandLine->Len;
+#endif
     pCommandLine->Buff[sizeof(pCommandLine->Buff) - 1] = '\0';
     pCommandLine->Len                                  = WSH_SHELL_STRLEN(pCommandLine->Buff);
     pCommandLine->CursorPos = pCommandLine->Len;
+#if WSH_SHELL_CLEAR_USED_ONLY
+    if (oldLen > pCommandLine->Len && oldLen < sizeof(pCommandLine->Buff))
+        WSH_SHELL_MEMSET(pCommandLine->Buff + pCommandLine->Len, 0, oldLen - pCommandLine->Len);
+#endif
     WshShellIO_PrintInterBuff(pCommandLine);
 }
 
@@ -127,14 +141,9 @@ void WshShellIO_RemoveRightSymbol(WshShellIO_CommandLine_t* pCommandLine) {
 }
 
 void WshShellIO_InsertSymbol(WshShellIO_CommandLine_t* pCommandLine, WshShell_Char_t ch, WshShell_Bool_t starsOrChars) {
-    WSH_SHELL_ASSERT(pCommandLine);
-    if (!pCommandLine || pCommandLine->CursorPos > pCommandLine->Len ||
-        pCommandLine->Len >= sizeof(pCommandLine->Buff) - 1)
+    if (!WshShellIO_TryWrite(pCommandLine, ch))
         return;
-
-    WshShell_Bool_t append = pCommandLine->CursorPos == pCommandLine->Len;
-    WshShellIO_WriteToInterBuff(pCommandLine, ch);
-    if (append || starsOrChars) {
+    if (pCommandLine->CursorPos == pCommandLine->Len || starsOrChars) {
         WSH_SHELL_PUTC(starsOrChars ? '*' : ch);
         return;
     }

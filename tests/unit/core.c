@@ -186,6 +186,12 @@ static void check_delete(WshShell_t* shell) {
     send(shell, "\x1b[3~abc\x1b[3~");
     assert(line->CursorPos == 3 && line->Len == 3 && !strcmp(line->Buff, "abc"));
 
+    /* Ignore modifiers, unknown keys and long CSI tails without eating the next key. */
+    send(shell, "\x1b[1;5D\x1bOD\x1b[3;2~\x1b[1234567890123456789D");
+    assert(line->CursorPos == 3 && !strcmp(line->Buff, "abc"));
+    send(shell, "\x1b[3\x1b[D\x1b[C");
+    assert(line->CursorPos == 3 && !strcmp(line->Buff, "abc"));
+
     /* A key sequence may arrive in separate UART reads. */
     send(shell, "\x1b[D\x1b[D\x1b[3");
     assert(line->CursorPos == 1 && !strcmp(line->Buff, "abc"));
@@ -240,17 +246,25 @@ static void check_shell(void) {
     check_delete(&shell);
     send(&shell, "ruXn\x1b[D\x1b[D\x1b[3~\r\n");
     assert(calls == 1);
+    /* Replacing a long edit with a shorter history entry must leave no tail. */
+    send(&shell, "unfinished input\x1b[A");
+    assert(!strcmp(shell.CommandLine.Buff, "run"));
+    send(&shell, "\r");
+    assert(calls == 2);
+    for (size_t i = 0; i < sizeof(shell.CommandLine.Buff); i++)
+        assert(shell.CommandLine.Buff[i] == 0);
+
     send(&shell, "run");
     for (size_t i = 3; i < sizeof(shell.CommandLine.Buff) - 1; i++)
         WshShell_InsertChar(&shell, ' ');
     assert(!shell.CommandLine.Buff[sizeof(shell.CommandLine.Buff) - 1]);
     send(&shell, "\r");
-    assert(calls == 2);
+    assert(calls == 3);
     for (size_t i = 0; i < sizeof(shell.CommandLine.Buff); i++)
         WshShell_InsertChar(&shell, i < 3 ? "run"[i] : ' ');
     assert(!shell.CommandLine.Buff[sizeof(shell.CommandLine.Buff) - 1]);
     send(&shell, "\rrun a b c d e f g h i j k l m n o p\r");
-    assert(calls == 2);
+    assert(calls == 3);
 #if WSH_SHELL_SUBCOMMANDS
     const WshShellCmd_t* root = WshShellDefCmd_GetPtr();
     assert(root->SubCmdNum == WSH_SHELL_CMD_USER_ENABLE + WSH_SHELL_CMD_HISTORY_ENABLE + WSH_SHELL_CMD_TOKENIZE_ENABLE);
@@ -272,7 +286,7 @@ static void check_shell(void) {
 #endif
     assert(WshShellHistory_GetTokenNum(&shell.HistoryIO) >= 2);
     send(&shell, "\x03run\r");
-    assert(calls == 3);
+    assert(calls == 4);
 #if WSH_SHELL_SESSION
     shell.Users = (WshShellUser_Table_t){.List = &user, .Num = 1};
     WshShellSession_Init(&shell.SessionIO, read_session, save_session);

@@ -55,6 +55,8 @@ Repository also includes Python adapter utilities in [`wsh_shell_adapter/`](wsh_
 
 ## 💾 Memory footprint
 
+See [Cortex-M0 tuning and benchmarks](docs/dev/cortex-m0.md) for configuration switches, stack samples and measurements with LTO.
+
 Measured with `utils/measure-footprint.py`: the library is built for cortex-m7 with `-O1`, linked with `--gc-sections`, and only the bytes belonging to the shell's own object files are counted (libc, startup code and the integrator stub are excluded).
 
 ```bash
@@ -68,18 +70,18 @@ The table uses Cortex-M7, `-O1`, and arm-none-eabi-gcc 15.3.1. For a Cortex-M0 s
 
 | Config | FLASH, KB | ΔFLASH, KB | RAM, KB | sizeof(WshShell_t), B |
 | ------ | --------- | ---------- | ------- | --------------------- |
-| All features disabled | 5.23730 | — | 0.00000 | 352 |
-| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 6.38574 | +1.14844 | 0.00000 | 352 |
-| +WSH_SHELL_INTERACTIVE_MODE | 6.47363 | +0.08789 | 0.00000 | 352 |
-| +WSH_SHELL_HISTORY | 7.46582 | +0.99219 | 0.00000 | 352 |
-| +WSH_SHELL_AUTOCOMPLETE | 8.82324 | +1.35742 | 0.00000 | 352 |
-| +WSH_SHELL_PS1_CUSTOM | 8.82715 | +0.00391 | 0.00000 | 352 |
-| +WSH_SHELL_PROMPT_WAIT | 9.04785 | +0.22070 | 0.00000 | 352 |
-| +WSH_SHELL_DEF_COMMAND | 11.34473 | +2.29688 | 0.00000 | 352 |
-| +WSH_SHELL_SESSION | 12.43066 | +1.08594 | 0.00000 | 352 |
-| +WSH_SHELL_PRINT_OPT_HELP | 12.71582 | +0.28516 | 0.00000 | 352 |
-| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 13.17285 | +0.45703 | 0.00000 | 352 |
-| +WSH_SHELL_SUBCOMMANDS | 17.22559 | +4.05273 | 0.00000 | 352 |
+| All features disabled | 5.07910 | — | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_SYS/INFO/WARN/ERR | 6.22754 | +1.14844 | 0.00000 | 352 |
+| +WSH_SHELL_INTERACTIVE_MODE | 6.31543 | +0.08789 | 0.00000 | 352 |
+| +WSH_SHELL_HISTORY | 7.32129 | +1.00586 | 0.00000 | 352 |
+| +WSH_SHELL_AUTOCOMPLETE | 8.78906 | +1.46777 | 0.00000 | 352 |
+| +WSH_SHELL_PS1_CUSTOM | 8.79297 | +0.00391 | 0.00000 | 352 |
+| +WSH_SHELL_PROMPT_WAIT | 9.01367 | +0.22070 | 0.00000 | 352 |
+| +WSH_SHELL_DEF_COMMAND | 11.31836 | +2.30469 | 0.00000 | 352 |
+| +WSH_SHELL_SESSION | 12.40820 | +1.08984 | 0.00000 | 352 |
+| +WSH_SHELL_PRINT_OPT_HELP | 12.69336 | +0.28516 | 0.00000 | 352 |
+| +WSH_SHELL_CMD_PRINT_OPT_OVERVIEW | 13.15039 | +0.45703 | 0.00000 | 352 |
+| +WSH_SHELL_SUBCOMMANDS | 17.22266 | +4.07227 | 0.00000 | 352 |
 
 The table counts live sections from the shell object files in units of 1024 bytes. Initialized data occupies both flash and RAM. The linker discards unused functions, including the generic option getter if no command calls it.
 
